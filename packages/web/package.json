@@ -1,0 +1,1 @@
+{"name":"@omniwidget/web","private":true,"type":"module","exports":{".":"./src/index.ts"},"dependencies":{"@omniwidget/core":"workspace:*"}}

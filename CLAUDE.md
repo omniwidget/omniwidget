@@ -11,8 +11,15 @@ through the IR in `packages/core/src/Ir.ts`.
 - Agents author semantic HTML (see the mapping in `HtmlDialect.ts`); we read its
   meaning into native nodes, and keep unknown subtrees as `Html`
 
-Bun for everything (`bun test`, `bun run typecheck`). Swift (companion app,
-WidgetKit) will live in `apps/`.
+Bun for everything (`bun test`, `bun run typecheck`, `bun run render`,
+`bun run site`). Swift lives in `apps/` (`apps/swift-render`: SwiftUI renderer +
+`owrender` CLI; build with `swift build -c release` there).
+
+Docs are the source of truth for the site: edit `docs/*.md` and `README.md`,
+then `bun run site`. When the IR changes, follow "Changing the IR" in
+`docs/ir.md` (dialect, both renderers, `IR.swift`, docs). The site is published
+as a claude.ai artifact (slug c09a97af-62eb-44f2-9ddf-23d1a94eb749); republish
+site/dist with base_version from get_artifact.
 
 # Learning more about Effect
 

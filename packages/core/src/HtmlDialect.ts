@@ -5,7 +5,8 @@
  * we read its meaning, not its pixels:
  *
  *   <h1>–<h3>                    → Text title/headline
- *   <p> <span> / <small> / <code> → Text body / caption / mono
+ *   <p> <span> / <strong> <b> / <small> / <code> → Text body / headline / caption / mono
+ *     (data-style="display|title|headline|body|caption|mono" overrides)
  *   <meter> <progress>            → Gauge
  *   <dl><dt>label<dd>value        → Stat (one per dt/dd pair)
  *   <ul>/<ol><li>                 → List (<small> inside li = subtitle)
@@ -13,11 +14,14 @@
  *   <mark>                        → Badge
  *   <button data-prompt|data-run|data-href>, <a href> → Button
  *   any element with data-chart="line|bar" data-points="1,2,3" → Chart
- *   <div>/<section>/<header>…     → Stack (data-direction="horizontal" for rows)
+ *   <div>/<section>/<header>…     → Stack (data-direction="horizontal" for rows,
+ *     data-align="start|center|end|baseline", data-justify="start|between|end", data-gap)
+ *   <ow-range marker="0.4">       → Range: children <ow-span from to emphasis="low|high">
+ *     and <ow-label at>text</ow-label>, positions as fractions 0–1
  *   anything else (svg, canvas, script, custom elements) → Html (raw subtree)
  *
  * `data-tone` sets the tone on any node that has one. The root may be
- * <ow-widget title size refresh>…</ow-widget>; otherwise the whole document is
+ * <ow-widget title size refresh background foreground>…</ow-widget>; otherwise the whole document is
  * the root. Partial (streaming) input parses too: htmlparser2 closes open tags,
  * so each chunk yields a valid, growing tree.
  */
@@ -30,6 +34,24 @@ import { type Action, type Node, Tone, Widget } from "./Ir.ts"
 
 const STACKS = new Set(["div", "section", "header", "footer", "main", "article", "aside", "nav", "body", "ow-widget"])
 const decodeTone = Schema.decodeUnknownOption(Tone)
+const TEXT_STYLES = new Set(["display", "title", "headline", "body", "caption", "mono"] as const)
+type TextStyle = "display" | "title" | "headline" | "body" | "caption" | "mono"
+
+const textNode = (el: Element, style: TextStyle): Node => {
+  const override = el.attribs["data-style"] as TextStyle | undefined
+  return {
+    _tag: "Text",
+    text: clean(text(el)),
+    style: override !== undefined && TEXT_STYLES.has(override) ? override : style,
+    ...tone(el)
+  }
+}
+const frac = (v: string | undefined) => {
+  const n = Number(v)
+  return Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : 0
+}
+const oneOf = <A extends string>(v: string | undefined, all: ReadonlyArray<A>): A | undefined =>
+  all.find((a) => a === v)
 
 const tone = (el: Element) => {
   const t = decodeTone(el.attribs["data-tone"])
@@ -72,17 +94,33 @@ const toNodes = (node: ChildNode): ReadonlyArray<Node> => {
   switch (name) {
     case "h1":
     case "h2":
-      return [{ _tag: "Text", text: clean(text(el)), style: "title", ...tone(el) }]
+      return [textNode(el, "title")]
     case "h3":
     case "h4":
-      return [{ _tag: "Text", text: clean(text(el)), style: "headline", ...tone(el) }]
+    case "strong":
+    case "b":
+      return [textNode(el, "headline")]
     case "p":
     case "span":
-      return [{ _tag: "Text", text: clean(text(el)), style: "body", ...tone(el) }]
+      return [textNode(el, "body")]
     case "small":
-      return [{ _tag: "Text", text: clean(text(el)), style: "caption", ...tone(el) }]
+      return [textNode(el, "caption")]
     case "code":
-      return [{ _tag: "Text", text: clean(text(el)), style: "mono", ...tone(el) }]
+      return [textNode(el, "mono")]
+    case "ow-range": {
+      const kids = el.children.filter(isTag)
+      const labels = kids.filter((k) => k.name === "ow-label").map((k) => ({ at: frac(k.attribs.at), text: clean(text(k)) }))
+      return [{
+        _tag: "Range",
+        spans: kids.filter((k) => k.name === "ow-span").map((k) => ({
+          from: frac(k.attribs.from),
+          to: frac(k.attribs.to),
+          emphasis: k.attribs.emphasis === "low" ? "low" : "high"
+        })),
+        ...(el.attribs.marker !== undefined ? { marker: frac(el.attribs.marker) } : {}),
+        ...(labels.length ? { labels } : {})
+      }]
+    }
     case "mark":
       return [{ _tag: "Badge", label: clean(text(el)), ...tone(el) }]
     case "img":
@@ -144,12 +182,17 @@ const toNodes = (node: ChildNode): ReadonlyArray<Node> => {
           _tag: "Stack",
           direction: el.attribs["data-direction"] === "horizontal" ? "horizontal" : "vertical",
           ...(Number.isFinite(gap) && el.attribs["data-gap"] !== undefined ? { gap } : {}),
+          ...withKey("align", oneOf(el.attribs["data-align"], ["start", "center", "end", "baseline"] as const)),
+          ...withKey("justify", oneOf(el.attribs["data-justify"], ["start", "between", "end"] as const)),
           children: el.children.flatMap(toNodes)
         }]
       }
       return [{ _tag: "Html", html: render(el) }]
   }
 }
+
+const withKey = <K extends string, V>(key: K, value: V | undefined) =>
+  (value === undefined ? {} : { [key]: value }) as { [P in K]?: V }
 
 /** Collapses a single-child stack so `<div><p>hi</p></div>` stays a Text. */
 const simplify = (node: Node): Node =>
@@ -171,6 +214,9 @@ export const parse = (html: string, fallbackId = "widget"): Widget => {
     title: a.title ?? "",
     size,
     ...(Number.isFinite(refresh) && refresh > 0 ? { refresh } : {}),
+    ...(a.background || a.foreground
+      ? { appearance: { ...withKey("background", a.background || undefined), ...withKey("foreground", a.foreground || undefined) } }
+      : {}),
     root: simplify({ _tag: "Stack", direction: "vertical", children: nodes })
   })
 }

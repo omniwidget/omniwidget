@@ -24,7 +24,7 @@ export type Action = typeof Action.Type
 
 export const Text = Schema.TaggedStruct("Text", {
   text: Schema.String,
-  style: Schema.optionalKey(Schema.Literals(["title", "headline", "body", "caption", "mono"])),
+  style: Schema.optionalKey(Schema.Literals(["display", "title", "headline", "body", "caption", "mono"])),
   tone: Schema.optionalKey(Tone)
 })
 
@@ -75,10 +75,30 @@ export const Button = Schema.TaggedStruct("Button", {
 
 export const Html = Schema.TaggedStruct("Html", { html: Schema.String })
 
+const Fraction = Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 1 }))
+
+/**
+ * A track with highlighted spans, an optional marker and labels, all placed
+ * by fractions 0–1 along it. Day bars, timelines, progress through a window.
+ */
+export const Range = Schema.TaggedStruct("Range", {
+  spans: Schema.Array(Schema.Struct({
+    from: Fraction,
+    to: Fraction,
+    emphasis: Schema.Literals(["low", "high"])
+  })),
+  marker: Schema.optionalKey(Fraction),
+  labels: Schema.optionalKey(Schema.Array(Schema.Struct({ at: Fraction, text: Schema.String })))
+})
+
 export interface Stack {
   readonly _tag: "Stack"
   readonly direction: "vertical" | "horizontal"
   readonly gap?: number
+  /** Cross-axis alignment. */
+  readonly align?: "start" | "center" | "end" | "baseline"
+  /** "between" spreads children across the main axis. */
+  readonly justify?: "start" | "between" | "end"
   readonly children: ReadonlyArray<Node>
 }
 export interface Raster {
@@ -98,11 +118,14 @@ export type Node =
   | typeof Badge.Type
   | typeof Button.Type
   | typeof Html.Type
+  | typeof Range.Type
 
 export const Node: Schema.Codec<Node> = Schema.Union([
   Schema.TaggedStruct("Stack", {
     direction: Schema.Literals(["vertical", "horizontal"]),
     gap: Schema.optionalKey(Schema.Finite),
+    align: Schema.optionalKey(Schema.Literals(["start", "center", "end", "baseline"])),
+    justify: Schema.optionalKey(Schema.Literals(["start", "between", "end"])),
     children: Schema.Array(Schema.suspend((): Schema.Codec<Node> => Node))
   }),
   Schema.TaggedStruct("Raster", { of: Schema.suspend((): Schema.Codec<Node> => Node) }),
@@ -114,15 +137,24 @@ export const Node: Schema.Codec<Node> = Schema.Union([
   Image,
   Badge,
   Button,
-  Html
+  Html,
+  Range
 ])
 
 export type NodeTag = Node["_tag"]
 
+export const Size = Schema.Literals(["small", "medium", "large", "wide"])
+export type Size = typeof Size.Type
+
 export class Widget extends Schema.Class<Widget>("@omniwidget/core/Widget")({
   id: Schema.NonEmptyString,
   title: Schema.String,
-  size: Schema.Literals(["small", "medium", "large", "wide"]),
+  size: Size,
+  /** CSS colors; surfaces fall back to their own when absent. */
+  appearance: Schema.optionalKey(Schema.Struct({
+    background: Schema.optionalKey(Schema.String),
+    foreground: Schema.optionalKey(Schema.String)
+  })),
   /** Seconds between data refreshes; absent means static. */
   refresh: Schema.optionalKey(Schema.Finite.check(Schema.isGreaterThan(0))),
   root: Node

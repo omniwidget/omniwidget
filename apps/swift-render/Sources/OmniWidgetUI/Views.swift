@@ -1,0 +1,229 @@
+// SwiftUI output adapter: draws the omniwidget IR with native views. The same
+// views back the companion app and a WidgetKit extension.
+import SwiftUI
+
+public let widgetSizes: [String: CGSize] = [
+    "small": CGSize(width: 170, height: 170),
+    "medium": CGSize(width: 364, height: 170),
+    "large": CGSize(width: 364, height: 382),
+    "wide": CGSize(width: 540, height: 170),
+]
+
+extension Color {
+    init?(hex: String?) {
+        guard var s = hex?.trimmingCharacters(in: .whitespaces), s.hasPrefix("#") else { return nil }
+        s.removeFirst()
+        guard s.count == 6, let v = UInt64(s, radix: 16) else { return nil }
+        self.init(red: Double((v >> 16) & 0xFF) / 255, green: Double((v >> 8) & 0xFF) / 255, blue: Double(v & 0xFF) / 255)
+    }
+}
+
+private struct ForegroundKey: EnvironmentKey { static let defaultValue = Color.primary }
+extension EnvironmentValues {
+    var owForeground: Color {
+        get { self[ForegroundKey.self] }
+        set { self[ForegroundKey.self] = newValue }
+    }
+}
+
+public struct WidgetView: View {
+    let widget: WidgetDocument
+    public init(_ widget: WidgetDocument) { self.widget = widget }
+
+    public var body: some View {
+        let size = widgetSizes[widget.size] ?? widgetSizes["medium"]!
+        let fg = Color(hex: widget.appearance?.foreground) ?? .primary
+        let bg = Color(hex: widget.appearance?.background) ?? Color(white: 0.96)
+        NodeView(node: widget.root, fill: true)
+            .padding(16)
+            .frame(width: size.width, height: size.height, alignment: .topLeading)
+            .background(bg, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .foregroundStyle(fg)
+            .environment(\.owForeground, fg)
+    }
+}
+
+struct NodeView: View {
+    let node: Node
+    var fill = false
+    @Environment(\.owForeground) private var fg
+
+    func toneColor(_ t: Tone) -> Color {
+        switch t {
+        case .default: fg
+        case .muted: fg.opacity(0.68)
+        case .accent: Color(red: 0.04, green: 0.39, blue: 0.84)
+        case .success: Color(red: 0.12, green: 0.54, blue: 0.23)
+        case .warning: Color(red: 0.7, green: 0.42, blue: 0)
+        case .danger: Color(red: 0.77, green: 0.19, blue: 0.17)
+        }
+    }
+
+    func font(_ style: String) -> Font {
+        switch style {
+        case "display": .system(size: 44, weight: .bold).monospacedDigit()
+        case "title": .system(size: 22, weight: .bold).monospacedDigit()
+        case "headline": .system(size: 15, weight: .semibold)
+        case "caption": .system(size: 12)
+        case "mono": .system(size: 13, design: .monospaced)
+        default: .system(size: 15)
+        }
+    }
+
+    var body: some View {
+        switch node {
+        case let .stack(direction, gap, align, justify, children):
+            stack(direction: direction, gap: gap, align: align, justify: justify, children: children)
+        case let .raster(inner):
+            NodeView(node: inner)
+        case let .text(text, style, tone):
+            Text(text).font(font(style)).foregroundStyle(toneColor(tone)).lineLimit(1)
+                .kerning(style == "display" ? -0.9 : 0)
+        case let .stat(label, value, delta, tone):
+            VStack(alignment: .leading, spacing: 2) {
+                Text(label).font(.system(size: 12)).foregroundStyle(toneColor(.muted))
+                Text(value).font(font("title")).foregroundStyle(toneColor(tone))
+                if let delta { Text(delta).font(.system(size: 12)) }
+            }
+        case let .gauge(label, value, tone):
+            VStack(alignment: .leading, spacing: 4) {
+                if let label { Text(label).font(.system(size: 12)).foregroundStyle(toneColor(.muted)) }
+                ProgressView(value: value).tint(toneColor(tone))
+            }
+        case let .chart(kind, label, points):
+            ChartView(kind: kind, label: label, points: points)
+        case let .list(items):
+            VStack(spacing: 9) {
+                ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(item.title).fontWeight(.semibold).frame(maxWidth: .infinity, alignment: .leading)
+                        Text(item.subtitle ?? "").foregroundStyle(toneColor(.muted)).frame(maxWidth: .infinity, alignment: .leading)
+                        Text(item.accessory ?? "").fontWeight(.semibold)
+                    }
+                    .font(.system(size: 14).monospacedDigit())
+                    .lineLimit(1)
+                }
+            }
+        case let .image(_, alt):
+            Image(systemName: "photo").accessibilityLabel(alt ?? "")
+        case let .badge(label, tone):
+            Text(label).font(.system(size: 12, weight: .semibold)).padding(.horizontal, 7).padding(.vertical, 1)
+                .background(toneColor(tone).opacity(0.14), in: Capsule()).foregroundStyle(toneColor(tone))
+        case let .button(label, _):
+            Text(label).font(.system(size: 15, weight: .semibold)).padding(.horizontal, 12).padding(.vertical, 5)
+                .background(fg.opacity(0.12), in: Capsule())
+        case let .range(spans, marker, labels):
+            RangeView(spans: spans, marker: marker, labels: labels)
+        case .html:
+            // Web content: the companion app shows it in a web view; elsewhere
+            // Fidelity.lower turns it into a Raster snapshot first.
+            RoundedRectangle(cornerRadius: 8).fill(fg.opacity(0.08)).overlay(Image(systemName: "globe").foregroundStyle(toneColor(.muted)))
+        }
+    }
+
+    @ViewBuilder
+    func stack(direction: String, gap: Double?, align: String?, justify: String?, children: [Node]) -> some View {
+        let spacing = gap.map { CGFloat($0) } ?? 8
+        let between = justify == "between"
+        let items = Array(children.enumerated())
+        if direction == "horizontal" {
+            let a: VerticalAlignment = switch align {
+            case "baseline": .firstTextBaseline
+            case "start": .top
+            case "end": .bottom
+            default: .center
+            }
+            HStack(alignment: a, spacing: spacing) {
+                if justify == "end" { Spacer(minLength: 0) }
+                ForEach(items, id: \.offset) { i, child in
+                    if between && i > 0 { Spacer(minLength: 0) }
+                    NodeView(node: child)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            let a: HorizontalAlignment = switch align {
+            case "center": .center
+            case "end": .trailing
+            default: .leading
+            }
+            VStack(alignment: a, spacing: spacing) {
+                if justify == "end" { Spacer(minLength: 0) }
+                ForEach(items, id: \.offset) { i, child in
+                    if between && i > 0 { Spacer(minLength: 0) }
+                    NodeView(node: child)
+                }
+            }
+            .frame(maxWidth: align == nil ? .infinity : nil, maxHeight: fill || between ? .infinity : nil, alignment: .topLeading)
+        }
+    }
+}
+
+struct RangeView: View {
+    let spans: [Span]
+    let marker: Double?
+    let labels: [RangeLabel]
+    @Environment(\.owForeground) private var fg
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            GeometryReader { g in
+                let w = g.size.width
+                ZStack(alignment: .topLeading) {
+                    Capsule().fill(fg.opacity(0.16)).frame(height: 12).offset(y: 14)
+                    ForEach(Array(spans.enumerated()), id: \.offset) { _, s in
+                        let high = s.emphasis == "high"
+                        Capsule().fill(high ? fg : fg.opacity(0.30))
+                            .frame(width: max(0, (s.to - s.from) * w), height: high ? 10 : 12)
+                            .offset(x: s.from * w, y: high ? 15 : 14)
+                    }
+                    if let marker {
+                        Circle().fill(fg).frame(width: 9, height: 9).offset(x: marker * w - 4.5, y: 0)
+                    }
+                }
+            }
+            .frame(height: 26)
+            if !labels.isEmpty {
+                GeometryReader { g in
+                    ForEach(Array(labels.enumerated()), id: \.offset) { _, l in
+                        Text(l.text).font(.system(size: 12).monospacedDigit()).foregroundStyle(fg.opacity(0.68))
+                            .fixedSize().position(x: l.at * g.size.width, y: 8)
+                    }
+                }
+                .frame(height: 16)
+            }
+        }
+    }
+}
+
+struct ChartView: View {
+    let kind: String
+    let label: String?
+    let points: [Double?]
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if let label { Text(label).font(.system(size: 12)).opacity(0.68) }
+            GeometryReader { g in
+                let vals = points.compactMap { $0 }
+                let hi = max(1, vals.max() ?? 1), lo = min(0, vals.min() ?? 0)
+                let step = g.size.width / CGFloat(max(1, points.count - 1))
+                let y = { (v: Double) in g.size.height * (1 - (v - lo) / max(hi - lo, 1e-9)) }
+                if kind == "line" {
+                    Path { p in
+                        var started = false
+                        for (i, v) in points.enumerated() {
+                            guard let v else { continue }
+                            let pt = CGPoint(x: CGFloat(i) * step, y: y(v))
+                            if started { p.addLine(to: pt) } else { p.move(to: pt); started = true }
+                        }
+                    }.stroke(lineWidth: 1.5)
+                } else {
+                    let bw = g.size.width / CGFloat(max(1, points.count))
+                    ForEach(Array(points.enumerated()), id: \.offset) { i, v in
+                        if let v { Rectangle().frame(width: bw - 2, height: g.size.height - y(v)).offset(x: CGFloat(i) * bw + 1, y: y(v)) }
+                    }
+                }
+            }.frame(height: 40)
+        }
+    }
+}
