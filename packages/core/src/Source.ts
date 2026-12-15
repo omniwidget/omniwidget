@@ -4,6 +4,8 @@
  *   config  – user settings, validated by a Schema (shown as toggles/fields)
  *   load    – fetches live data from the settings
  *   view    – data + size → semantic HTML (the dialect in HtmlDialect.ts)
+ *   sample  – realistic data for galleries, docs and tests, so a widget can be
+ *             shown where its loader can't run (a browser, CI)
  *
  * `build` turns a source into the IR for one size; output adapters take it
  * from there.
@@ -23,6 +25,19 @@ export interface WidgetSource<Config, Data> {
   readonly defaults: Config
   readonly load: (config: Config) => Effect.Effect<Data, AdapterError>
   readonly view: (data: Data, size: Size) => string
+  readonly sample?: Data
+}
+
+/** Data + size → validated Widget, without loading. */
+export const render = <Config, Data>(source: WidgetSource<Config, Data>, data: Data, size: Size): Widget => {
+  const parsed = parse(source.view(data, size), source.id)
+  return new Widget({
+    ...parsed,
+    id: source.id,
+    title: parsed.title || source.title,
+    size,
+    ...(source.refresh !== undefined ? { refresh: source.refresh } : {})
+  })
 }
 
 export const build = Effect.fnUntraced(function*<Config, Data>(
@@ -34,12 +49,5 @@ export const build = Effect.fnUntraced(function*<Config, Data>(
     Effect.mapError((cause) => new AdapterError({ adapter: source.id, message: "Invalid settings", cause }))
   )
   const data = yield* source.load(settings)
-  const parsed = parse(source.view(data, size), source.id)
-  return new Widget({
-    ...parsed,
-    id: source.id,
-    title: parsed.title || source.title,
-    size,
-    ...(source.refresh !== undefined ? { refresh: source.refresh } : {})
-  })
+  return render(source, data, size)
 })
