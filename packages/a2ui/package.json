@@ -1,0 +1,11 @@
+{
+  "name": "@omniwidget/a2ui",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@omniwidget/core": "workspace:*"
+  }
+}

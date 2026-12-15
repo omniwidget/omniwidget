@@ -3,26 +3,29 @@
  *
  * Renders an omniwidget source as a native Raycast widget card: loads live data
  * (falling back to the source's sample data), maps the IR with `toRaycast`, and
- * draws the chosen template. While the card is visible it reloads every
+ * draws the chosen template. Widget-local state (paging, tabs, toggles) lives
+ * in React state: a state button is an `Action` whose `onAction` applies it,
+ * and the card is mapped again with the new values. While the card is visible it reloads every
  * `source.refresh` seconds; while Raycast is hidden the manifest `interval`
  * refreshes it.
  */
 import { Action, ActionPanel, Icon, Widget } from "@raycast/api"
 import { type ReactNode, useCallback, useEffect, useState } from "react"
-import { type Loaded, loadCard, nodePlatform, type RaycastAction } from "@omniwidget/raycast"
-import type { Ir, Source } from "@omniwidget/core"
+import { type Loaded, loadCard, nodePlatform, type RaycastAction, toRaycast } from "@omniwidget/raycast"
+import { type Ir, type Source, State } from "@omniwidget/core"
 
-const actionNodes = (actions: ReadonlyArray<RaycastAction>): Array<ReactNode> =>
+type SetState = (action: Ir.SetState) => void
+
+const actionNodes = (actions: ReadonlyArray<RaycastAction>, set: SetState): Array<ReactNode> =>
   actions.map((a, i) =>
     a.kind === "OpenInBrowser" ? (
       <Action.OpenInBrowser key={`a${i}`} title={a.title} url={a.url} />
-    ) : (
+    ) : a.kind === "CopyToClipboard" ? (
       <Action.CopyToClipboard key={`a${i}`} title={a.title} content={a.content} />
+    ) : (
+      <Action key={`a${i}`} title={a.title} onAction={() => set(a.set)} />
     ),
   )
-
-const itemPanel = (actions: ReadonlyArray<RaycastAction> | undefined) =>
-  actions?.length ? <ActionPanel>{actionNodes(actions)}</ActionPanel> : undefined
 
 export function OmniWidget<Config, Data>(props: {
   readonly source: Source.WidgetSource<Config, Data>
@@ -31,6 +34,7 @@ export function OmniWidget<Config, Data>(props: {
   const { source, size } = props
   const [loaded, setLoaded] = useState<Loaded>()
   const [isLoading, setIsLoading] = useState(true)
+  const [values, setValues] = useState<State.Values>({})
 
   const reload = useCallback(async () => {
     setIsLoading(true)
@@ -48,10 +52,14 @@ export function OmniWidget<Config, Data>(props: {
     return () => clearInterval(timer)
   }, [reload, source.refresh])
 
-  const card = loaded?.card
+  const widget = loaded?.widget
+  const set: SetState = (action) => setValues((v) => State.apply(widget?.state, v, action))
+  const card = widget ? toRaycast(widget, { ...loaded?.options, state: values }) : loaded?.card
+  const itemPanel = (actions: ReadonlyArray<RaycastAction> | undefined) =>
+    actions?.length ? <ActionPanel>{actionNodes(actions, set)}</ActionPanel> : undefined
   const panel = (
     <ActionPanel>
-      {actionNodes(card?.actions ?? [])}
+      {actionNodes(card?.actions ?? [], set)}
       <Action title="Refresh" icon={Icon.ArrowClockwise} onAction={reload} />
     </ActionPanel>
   )

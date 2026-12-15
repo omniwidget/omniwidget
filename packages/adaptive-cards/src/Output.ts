@@ -14,12 +14,15 @@
  *                       solid PNGs (or container styles); Teams: `ProgressBar`
  *   Chart             → ColumnSet of bottom-aligned bars (or Teams `Chart.*`)
  *   Raster (Html…)    → Image of a host-supplied snapshot, else its text
+ *   State (`when`, paged lists, SetState) → elements with ids and `isVisible`,
+ *                       switched by Action.ToggleVisibility; or Action.Execute
+ *                       verbs for hosts that re-render (option `state`)
  *
  * Composite approximations carry an `id` starting with `ow-<kind>-` so the
  * input adapter can read them back. See docs/adaptive-cards.md.
  */
 import { Effect } from "effect"
-import { type Adapters, Fidelity, type Ir } from "@omniwidget/core"
+import { type Adapters, Fidelity, type Ir, State } from "@omniwidget/core"
 import { type AdaptiveCard, type Element, SCHEMA_URL, SPACING_POINTS, type Spacing, type Version } from "./Card.ts"
 import { type Rgba, solid } from "./Png.ts"
 
@@ -57,9 +60,21 @@ export interface Options {
   readonly width?: number
   /** URL (https: or data:) of a snapshot of a Raster node; without one the node falls back to its text. */
   readonly snapshot?: (node: Ir.Node) => string | undefined
+  /**
+   * Widget-local state. "toggle" (default): every branch is in the card, with
+   * ids and `isVisible`, and state buttons are `Action.ToggleVisibility`, so
+   * paging and tabs work in any host with no round trip. "execute": the card
+   * shows `values` only, and state buttons are `Action.Execute` with verb
+   * `omniwidget.setState`; the host applies them (`State.apply`) and sends a
+   * new card. "static": the defaults, without state buttons.
+   */
+  readonly state?: "toggle" | "execute" | "static"
+  /** State values to draw (default: the widget's defaults). */
+  readonly values?: State.Values
 }
 
 export const PROMPT_VERB = "omniwidget.prompt"
+export const STATE_VERB = "omniwidget.setState"
 
 const BASE: ReadonlyArray<Ir.NodeTag> = ["Stack", "Text", "Stat", "List", "Image", "Badge", "Button", "Raster"]
 const GRAPHICS: ReadonlyArray<Ir.NodeTag> = ["Gauge", "Range", "Chart"]
@@ -103,6 +118,62 @@ interface Ctx {
   readonly ids: Map<string, number>
   /** Alignment inherited from the nearest stack with `align`. */
   readonly halign: "center" | "right" | undefined
+  /** Pre-rendered state (option `state: "toggle"`), when the widget has any. */
+  readonly state: StateCtx | undefined
+  /** The widget's state variables (for `execute` mode). */
+  readonly vars: ReadonlyArray<Ir.StateVar> | undefined
+}
+
+interface StateCtx {
+  readonly vars: ReadonlyArray<Ir.StateVar>
+  readonly values: State.Values
+  /** Ids of the elements shown for each `name=value`. */
+  readonly shown: Map<string, Array<string>>
+}
+
+const stateKey = (name: string, value: State.Value) => `${name}=${JSON.stringify(value)}`
+
+/**
+ * Wraps an element so it shows only while `name == value`: a Container with
+ * an id, hidden unless that holds for the initial values. `undefined` when it
+ * can never hold.
+ */
+const onlyIf = (ctx: Ctx, name: string, value: State.Value, elements: ReadonlyArray<Element>): Element | undefined => {
+  const s = ctx.state
+  const v = s?.vars.find((x) => x.name === name)
+  if (s === undefined || v === undefined || !State.domain(v).includes(value)) return undefined
+  const id = nextId(ctx, "state")
+  const key = stateKey(name, value)
+  s.shown.set(key, [...(s.shown.get(key) ?? []), id])
+  const [head, ...tail] = elements
+  const { spacing, ...first } = (head ?? {}) as Element
+  return {
+    type: "Container",
+    id,
+    items: head ? [first as Element, ...tail] : [],
+    ...(spacing === undefined ? {} : { spacing }),
+    ...(s.values[name] === value ? {} : { isVisible: false })
+  }
+}
+
+/** Placeholder for the targets of a ToggleVisibility, filled in once every element is known. */
+const TARGETS = "__omniwidgetTargets"
+
+/** Replaces target placeholders: show the elements for the new value, hide those for every other. */
+const fillTargets = (value: unknown, s: StateCtx): unknown => {
+  if (Array.isArray(value)) return value.map((v) => fillTargets(v, s))
+  if (value === null || typeof value !== "object") return value
+  const o = value as Record<string, unknown>
+  const t = o.targetElements as Record<string, unknown> | undefined
+  if (o.type === "Action.ToggleVisibility" && t && TARGETS in t) {
+    const { name, to } = t[TARGETS] as { name: string; to: State.Value }
+    const v = s.vars.find((x) => x.name === name)
+    const targets = (v ? State.domain(v) : []).flatMap((d) =>
+      (s.shown.get(stateKey(name, d)) ?? []).map((elementId) => ({ elementId, isVisible: d === to }))
+    )
+    return { ...o, targetElements: targets }
+  }
+  return Object.fromEntries(Object.entries(o).map(([k, v]) => [k, fillTargets(v, s)]))
 }
 
 const nextId = (ctx: Ctx, kind: string) => {
@@ -234,9 +305,37 @@ export const textOf = (n: Ir.Node): string => {
 // ---------------------------------------------------------------------------
 // Actions
 
-const action = (ctx: Ctx, a: Ir.Action, title?: string): Element | undefined => {
+/**
+ * `current` is the variable's value the action is drawn for (toggle mode
+ * draws inc/dec/toggle buttons once per value).
+ */
+const action = (ctx: Ctx, a: Ir.Action, title?: string, current?: State.Value): Element | undefined => {
   const titled = title === undefined ? {} : { title: bind(ctx, title, "title") }
   switch (a._tag) {
+    case "SetState": {
+      const s = ctx.state
+      if (s !== undefined) {
+        const values = current === undefined ? s.values : { ...s.values, [a.name]: current }
+        const to = State.next(s.vars, values[a.name], a)
+        if (to === undefined) return undefined
+        const noop = State.isNoop(s.vars, values, a)
+        return {
+          type: "Action.ToggleVisibility",
+          ...titled,
+          targetElements: { [TARGETS]: { name: a.name, to } },
+          ...(noop ? { isEnabled: false } : {})
+        }
+      }
+      if (ctx.options.state !== "execute") return undefined
+      const noop = State.isNoop(ctx.vars, ctx.options.values ?? {}, a)
+      return {
+        type: "Action.Execute",
+        ...titled,
+        verb: STATE_VERB,
+        data: { omniwidget: "setState", name: a.name, op: a.op, ...(a.value === undefined ? {} : { value: a.value }) },
+        ...(noop ? { isEnabled: false } : {})
+      }
+    }
     case "OpenUrl":
       return { type: "Action.OpenUrl", ...titled, url: bind(ctx, a.url, "url") }
     case "Prompt": {
@@ -277,12 +376,27 @@ const siblings = (ctx: Ctx, nodes: ReadonlyArray<Ir.Node>, gap: number | undefin
           })
         })
       } else {
-        const actions = run.flatMap((b) => {
-          const button = b as Extract<Ir.Node, { _tag: "Button" }>
-          const a = action(ctx, button.action, button.label)
+        const buttons = run as ReadonlyArray<Extract<Ir.Node, { _tag: "Button" }>>
+        // In toggle mode, inc/dec/toggle depend on the current value: one ActionSet per value.
+        const dependent = (b: typeof buttons[number]) =>
+          ctx.state !== undefined && b.action._tag === "SetState" && b.action.op !== "set"
+        const actions = buttons.filter((b) => !dependent(b)).flatMap((b) => {
+          const a = action(ctx, b.action, b.label)
           return a ? [a] : []
         })
         if (actions.length > 0) out.push({ type: "ActionSet", actions })
+        const names = [...new Set(buttons.filter(dependent).map((b) => (b.action as Ir.SetState).name))]
+        for (const name of names) {
+          const v = ctx.state?.vars.find((x) => x.name === name)
+          for (const value of v ? State.domain(v) : []) {
+            const set = buttons.filter((b) => dependent(b) && (b.action as Ir.SetState).name === name).flatMap((b) => {
+              const a = action(ctx, b.action, b.label, value)
+              return a ? [a] : []
+            })
+            const el = set.length ? onlyIf(ctx, name, value, [{ type: "ActionSet", actions: set }]) : undefined
+            if (el) out.push(el)
+          }
+        }
       }
       continue
     }
@@ -522,10 +636,27 @@ const iconKind = (icon: string | undefined) =>
 const list = (ctx: Ctx, l: Extract<Ir.Node, { _tag: "List" }>): Element => {
   // Every row gets an icon column when any row has an icon, so columns line up.
   const icons = l.items.some((i) => iconKind(i.icon) !== undefined)
-  return {
-  type: "Container",
-  id: nextId(ctx, "list"),
-  items: l.items.map((item, k) => {
+  const id = nextId(ctx, "list")
+  const rows = listRows(ctx, l, icons)
+  const page = l.page
+  if (page === undefined) return { type: "Container", id, items: rows }
+  // Paged (toggle mode): one Container per page, each shown for its value.
+  const pages: Array<Element> = []
+  for (let p = 0; p * page.size < rows.length; p++) {
+    const chunk = rows.slice(p * page.size, (p + 1) * page.size).map((r, k) => {
+      if (k > 0) return r
+      const { spacing: _, ...rest } = r
+      return rest as Element
+    })
+    const el = onlyIf(ctx, page.name, p, chunk)
+    if (el) pages.push(el)
+    else if (p === 0 && ctx.state?.vars.find((v) => v.name === page.name) === undefined) pages.push(...chunk)
+  }
+  return { type: "Container", id, items: pages }
+}
+
+const listRows = (ctx: Ctx, l: Extract<Ir.Node, { _tag: "List" }>, icons: boolean): Array<Element> =>
+  l.items.map((item, k) => {
     const inner: Ctx = { ...ctx, halign: undefined }
     const kind = iconKind(item.icon)
     const icon: Array<Element> = !icons
@@ -539,7 +670,9 @@ const list = (ctx: Ctx, l: Extract<Ir.Node, { _tag: "List" }>): Element => {
           ? [textBlock(inner, item.icon!, {}, "icon")]
           : []
       }]
-    const select = item.action ? action(ctx, item.action) : undefined
+    const select = item.action && !(ctx.state && item.action._tag === "SetState" && item.action.op !== "set")
+      ? action(ctx, item.action)
+      : undefined
     return {
       type: "ColumnSet",
       ...(k > 0 ? { spacing: "small" } : {}),
@@ -562,8 +695,6 @@ const list = (ctx: Ctx, l: Extract<Ir.Node, { _tag: "List" }>): Element => {
       ]
     }
   })
-  }
-}
 
 const BADGE_STYLE: Record<Ir.Tone, string> = {
   default: "Default",
@@ -588,9 +719,15 @@ const badge = (ctx: Ctx, b: Extract<Ir.Node, { _tag: "Badge" }>): Element => {
 const node = (ctx: Ctx, n: Ir.Node): Array<Element> => {
   switch (n._tag) {
     case "Stack": {
-      if (n.direction === "horizontal") return [horizontal(ctx, n)]
-      const { items, props } = vertical(ctx, n)
-      return [{ type: "Container", items, ...props }]
+      const el: Element = n.direction === "horizontal"
+        ? horizontal(ctx, n)
+        : (() => {
+          const { items, props } = vertical(ctx, n)
+          return { type: "Container", items, ...props }
+        })()
+      if (n.when === undefined) return [el]
+      const shown = onlyIf(ctx, n.when.name, n.when.equals, [el])
+      return shown ? [shown] : []
     }
     case "Text":
       return [textBlock(ctx, n.text, { ...TEXT_STYLE[n.style ?? "body"], ...TONE_COLOR[n.tone ?? "default"] })]
@@ -631,20 +768,37 @@ const node = (ctx: Ctx, n: Ir.Node): Array<Element> => {
  * becomes the body itself.
  */
 export const body = (
-  widget: Pick<Ir.Widget, "root" | "size">,
+  stateful: Ir.Widget,
   options: Options = {},
   binder: Binder = plain,
   ids: Map<string, number> = new Map()
 ): { readonly body: Array<Element>; readonly props: Record<string, unknown> } => {
+  const mode = options.state ?? "toggle"
+  const widget = mode === "toggle"
+    ? stateful
+    : State.resolve(stateful, options.values, { actions: mode === "execute" ? "keep" : "drop" })
   const lowered = Fidelity.lower(widget.root, capabilities(options))
   if (lowered === undefined) return { body: [], props: {} }
-  const ctx: Ctx = { options, binder, ids, halign: undefined, width: options.width ?? NOMINAL_WIDTH[widget.size] }
+  const state: StateCtx | undefined = mode === "toggle" && State.usesState(stateful)
+    ? { vars: stateful.state ?? [], values: State.normalize(stateful.state, options.values), shown: new Map() }
+    : undefined
+  const ctx: Ctx = {
+    options,
+    binder,
+    ids,
+    halign: undefined,
+    width: options.width ?? NOMINAL_WIDTH[widget.size],
+    state,
+    vars: stateful.state
+  }
+  const done = (out: { readonly body: Array<Element>; readonly props: Record<string, unknown> }) =>
+    state ? { ...out, body: fillTargets(out.body, state) as Array<Element> } : out
   if (lowered._tag === "Stack" && lowered.direction === "vertical") {
     const { items, props } = vertical(ctx, lowered)
     const { height: _, ...rest } = props
-    return { body: items, props: rest }
+    return done({ body: items, props: rest })
   }
-  return { body: node(ctx, lowered), props: {} }
+  return done({ body: node(ctx, lowered), props: {} })
 }
 
 /** A widget as a complete Adaptive Card. */

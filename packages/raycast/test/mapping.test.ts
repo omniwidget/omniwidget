@@ -224,3 +224,19 @@ describe("loadCard", () => {
     expect(card(r.card, "Status").title).toBe("Count couldn't load")
   })
 })
+
+describe("widget-local state", () => {
+  test("the card shows the current page; state buttons are callback actions, minus no-ops", async () => {
+    const { HtmlDialect } = await import("@omniwidget/core")
+    const w = HtmlDialect.parse(`<ow-widget title="Days"><ow-state name="page" value="0"></ow-state>
+      <div data-direction="horizontal"><h3>Days</h3><button data-set="page-1">‹</button><button data-set="page+1">›</button></div>
+      <ul data-page="page" data-page-size="2"><li>a</li><li>b</li><li>c</li></ul></ow-widget>`)
+    const first = card(toRaycast(w), "List")
+    expect(first.items.map((i) => i.title)).toEqual(["a", "b"])
+    expect(first.actions).toEqual([{ kind: "SetState", title: "Next page", set: { _tag: "SetState", name: "page", op: "inc" } }])
+    const second = card(toRaycast(w, { state: { page: 1 } }), "List")
+    expect(second.items.map((i) => i.title)).toEqual(["c"])
+    expect(second.actions.map((a) => a.title)).toEqual(["Previous page"])
+    roundTrips(second)
+  })
+})

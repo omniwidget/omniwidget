@@ -50,16 +50,88 @@ public extension EnvironmentValues {
     }
 }
 
+/// Lets a host draw `SetState` buttons itself. WidgetKit needs this: a widget
+/// can't run closures, only `Button(intent:)`, so the host returns a button
+/// running an App Intent that stores the new values and reloads the timeline
+/// (see docs/renderers.md, "Widget-local state"). Without one, `WidgetView`
+/// uses plain SwiftUI buttons.
+public struct StateButtonWrapper: Sendable {
+    public let wrap: @MainActor @Sendable (SetState, AnyView) -> AnyView
+    public init(_ wrap: @escaping @MainActor @Sendable (SetState, AnyView) -> AnyView) { self.wrap = wrap }
+}
+
+private struct StateButtonWrapperKey: EnvironmentKey { static let defaultValue: StateButtonWrapper? = nil }
+public extension EnvironmentValues {
+    var owStateButtonWrapper: StateButtonWrapper? {
+        get { self[StateButtonWrapperKey.self] }
+        set { self[StateButtonWrapperKey.self] = newValue }
+    }
+}
+
+/// The state a widget is drawn with, and what a state button does.
+struct StateContext: Sendable {
+    var vars: [StateVar] = []
+    var values: StateValues = [:]
+    var set: (@MainActor @Sendable (SetState) -> Void)? = nil
+
+    func holds(_ c: StateCondition) -> Bool {
+        vars.contains { $0.name == c.name } && values[c.name] == c.equals
+    }
+    func page(_ p: Paging) -> Int {
+        if case let .number(n)? = values[p.name] { return Int(n) }
+        return 0
+    }
+}
+
+private struct StateContextKey: EnvironmentKey { static let defaultValue = StateContext() }
+private struct BackgroundKey: EnvironmentKey { static let defaultValue = Color.white }
+extension EnvironmentValues {
+    var owState: StateContext {
+        get { self[StateContextKey.self] }
+        set { self[StateContextKey.self] = newValue }
+    }
+    var owBackground: Color {
+        get { self[BackgroundKey.self] }
+        set { self[BackgroundKey.self] = newValue }
+    }
+}
+
 public struct WidgetView: View {
     let widget: WidgetDocument
     let hosted: Bool
+    let externalState: StateValues?
+    let onSetState: (@MainActor @Sendable (SetState, StateValues) -> Void)?
+    @State private var localState: StateValues?
+
     /// `hosted: false` (default) draws a complete tile: the size's fixed frame,
     /// 16 pt padding and the rounded background. `hosted: true` draws only the
     /// content, filling whatever frame the host gives it — for WidgetKit, which
     /// supplies the frame, content margins and container background itself.
-    public init(_ widget: WidgetDocument, hosted: Bool = false) {
+    ///
+    /// Widget-local state: without `state`, the view keeps its own (`@State`,
+    /// starting at the defaults) and its buttons change it. With `state`, the
+    /// host owns the values: buttons call `onSetState(action, newValues)` and
+    /// the host draws again with the new values (or, in WidgetKit, a
+    /// `StateButtonWrapper` turns them into App Intent buttons).
+    public init(_ widget: WidgetDocument, hosted: Bool = false, state: StateValues? = nil,
+                onSetState: (@MainActor @Sendable (SetState, StateValues) -> Void)? = nil) {
         self.widget = widget
         self.hosted = hosted
+        self.externalState = state
+        self.onSetState = onSetState
+    }
+
+    var stateContext: StateContext {
+        let vars = widget.state ?? []
+        let values = WidgetState.normalize(vars, externalState ?? localState ?? [:])
+        let local = $localState
+        let external = externalState != nil
+        let notify = onSetState
+        return StateContext(vars: vars, values: values, set: { action in
+            let next = WidgetState.apply(vars, values, action)
+            if !external { local.wrappedValue = next }
+            notify?(action, next)
+        })
     }
 
     public var body: some View {
@@ -69,6 +141,8 @@ public struct WidgetView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .foregroundStyle(fg)
                 .environment(\.owForeground, fg)
+                .environment(\.owBackground, widget.backgroundColor)
+                .environment(\.owState, stateContext)
         } else {
             let size = widgetSizes[widget.size] ?? widgetSizes["medium"]!
             NodeView(node: widget.root, fill: true)
@@ -77,6 +151,8 @@ public struct WidgetView: View {
                 .background(widget.backgroundColor, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
                 .foregroundStyle(fg)
                 .environment(\.owForeground, fg)
+                .environment(\.owBackground, widget.backgroundColor)
+                .environment(\.owState, stateContext)
         }
     }
 }
@@ -86,6 +162,47 @@ struct NodeView: View {
     var fill = false
     @Environment(\.owForeground) private var fg
     @Environment(\.owActionWrapper) private var actionWrapper
+    @Environment(\.owStateButtonWrapper) private var stateButtonWrapper
+    @Environment(\.owState) private var state
+    @Environment(\.owBackground) private var bg
+
+    /// A control for a SetState action: the host's (WidgetKit), or a plain button.
+    /// Disabled when it would change nothing; a `set` to the current value is drawn selected.
+    @ViewBuilder
+    func stateControl(_ action: SetState, _ content: some View) -> some View {
+        let noop = WidgetState.isNoop(state.vars, state.values, action)
+        let selected = action.op == "set" && noop && action.value != nil && state.values[action.name] == action.value
+        let drawn = content.opacity(noop && !selected ? 0.35 : 1)
+        if noop {
+            drawn
+        } else if let stateButtonWrapper {
+            stateButtonWrapper.wrap(action, AnyView(drawn))
+        } else if let set = state.set {
+            Button { set(action) } label: { drawn }.buttonStyle(.plain)
+        } else {
+            drawn
+        }
+    }
+
+    func isSelected(_ action: SetState) -> Bool {
+        action.op == "set" && action.value != nil && state.values[action.name] == action.value
+            && state.vars.contains { $0.name == action.name }
+    }
+
+    func listRows(_ items: [ListItem]) -> some View {
+        VStack(spacing: 9) {
+            ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+                let row = HStack(alignment: .firstTextBaseline) {
+                    Text(item.title).fontWeight(.semibold).frame(maxWidth: .infinity, alignment: .leading)
+                    Text(item.subtitle ?? "").foregroundStyle(toneColor(.muted)).frame(maxWidth: .infinity, alignment: .leading)
+                    Text(item.accessory ?? "").fontWeight(.semibold)
+                }
+                .font(.system(size: 14).monospacedDigit())
+                .lineLimit(1)
+                if let set = item.setState { stateControl(set, row) } else { actionable(item.action, row) }
+            }
+        }
+    }
 
     @ViewBuilder
     func actionable(_ action: Action?, _ content: some View) -> some View {
@@ -158,17 +275,17 @@ struct NodeView: View {
         case let .chart(kind, label, points):
             ChartView(kind: kind, label: label, points: points)
         case let .list(items):
-            VStack(spacing: 9) {
-                ForEach(Array(items.enumerated()), id: \.offset) { _, item in
-                    actionable(item.action, HStack(alignment: .firstTextBaseline) {
-                        Text(item.title).fontWeight(.semibold).frame(maxWidth: .infinity, alignment: .leading)
-                        Text(item.subtitle ?? "").foregroundStyle(toneColor(.muted)).frame(maxWidth: .infinity, alignment: .leading)
-                        Text(item.accessory ?? "").fontWeight(.semibold)
-                    }
-                    .font(.system(size: 14).monospacedDigit())
-                    .lineLimit(1))
-                }
-            }
+            listRows(items)
+        case let .pagedList(items, paging):
+            let start = state.vars.contains { $0.name == paging.name } ? max(0, state.page(paging)) * paging.size : 0
+            listRows(Array(items.dropFirst(start).prefix(paging.size)))
+        case let .conditional(condition, inner):
+            if state.holds(condition) { NodeView(node: inner, fill: fill) }
+        case let .stateButton(label, action):
+            let selected = isSelected(action)
+            stateControl(action, Text(label).font(.system(size: 15, weight: .semibold)).padding(.horizontal, 12).padding(.vertical, 5)
+                .foregroundStyle(selected ? bg : fg)
+                .background(selected ? fg : fg.opacity(0.12), in: Capsule()))
         case let .image(_, alt):
             Image(systemName: "photo").accessibilityLabel(alt ?? "")
         case let .badge(label, tone):
@@ -190,7 +307,11 @@ struct NodeView: View {
     func stack(direction: String, gap: Double?, align: String?, justify: String?, children: [Node]) -> some View {
         let spacing = gap.map { CGFloat($0) } ?? 8
         let between = justify == "between"
-        let items = Array(children.enumerated())
+        // Hidden conditional children take no space (no gap, no spacer).
+        let items = Array(children.filter { child in
+            if case let .conditional(c, _) = child { return state.holds(c) }
+            return true
+        }.enumerated())
         if direction == "horizontal" {
             let a: VerticalAlignment = switch align {
             case "baseline": .firstTextBaseline

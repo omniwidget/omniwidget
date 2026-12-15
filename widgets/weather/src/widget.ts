@@ -217,8 +217,12 @@ export const view = (d: WeatherData, size: Ir.Size): string => {
       return `${open}<div data-justify="between">
         ${top}
         <small data-tone="muted">Feels like ${deg(d.current.feelsLike)} · Wind ${Math.round(d.current.wind)} ${d.units === "fahrenheit" ? "mph" : "km/h"} · Humidity ${Math.round(d.current.humidity)}%</small>
-        ${tempChart(24)}
-        <figure data-chart="bar" data-points="${next(24).map((h) => Math.round(h.precip)).join(",")}" aria-label="Chance of rain · up to ${Math.round(Math.max(0, ...next(24).map((h) => h.precip)))}%"></figure>
+        <ow-state name="chart" options="temp,rain" value="temp"></ow-state>
+        <div data-gap="6">
+          <div data-direction="horizontal" data-gap="6"><button data-set="chart=temp">Temperature</button><button data-set="chart=rain">Rain</button></div>
+          <div data-show-if="chart == 'temp'">${tempChart(24)}</div>
+          <figure data-show-if="chart == 'rain'" data-chart="bar" data-points="${next(24).map((h) => Math.round(h.precip)).join(",")}" aria-label="Chance of rain · up to ${Math.round(Math.max(0, ...next(24).map((h) => h.precip)))}%"></figure>
+        </div>
         <ul>${d.hourly.filter((_, i) => i > 0 && i % 3 === 0).slice(0, 3).map((h) => {
           const hc = condition(h.code)
           return `<li data-accessory="${deg(h.temp)}">${hourLabel(h.at, d.timeZone)}<small>${symbol(hc.kind, true)} ${hc.label}${h.precip >= 20 ? ` · ${Math.round(h.precip)}%` : ""}</small></li>`

@@ -39,6 +39,8 @@ const back = await Effect.runPromise(AdaptiveCardsInput.decode(card))
 | `bars` | `"images"` | How Gauge, Range and Chart bars are painted. `"images"` uses stretched solid PNG `data:` URIs. `"styles"` uses container styles only. |
 | `width` | widget size − 32 | The nominal content width, in px, that image bars are proportioned for. The defaults are small 138, medium and large 332, wide 508. |
 | `snapshot` | none | `(node) => url \| undefined`: the image URL for a `Raster` node. Without one, the node falls back to its text. |
+| `state` | `"toggle"` | Widget-local state (see [State](#widget-local-state)): `"toggle"` puts every branch in the card and switches with `Action.ToggleVisibility`; `"execute"` draws `values` only and sends `Action.Execute` verbs; `"static"` draws the defaults without state buttons. |
+| `values` | the defaults | State values to draw. |
 
 `capabilities` is `Stack, Text, Stat, List, Image, Badge, Button, Raster`, plus `Gauge, Range, Chart`
 unless `graphics: "raster"` is set. `Html` is never included: it is lowered to `Raster`.
@@ -60,6 +62,40 @@ unless `graphics: "raster"` is set. `Html` is never included: it is lowered to `
 | `Badge` | `TextBlock#ow-badge-n` (small, bolder, tone colour; accent when no tone) | With `teams`: `Badge` (`style` Default/Subtle/Accent/Good/Warning/Attention, `appearance: "Tint"`), with the TextBlock as its `fallback`. |
 | adjacent `Button`s | one `ActionSet` | `OpenUrl` → `Action.OpenUrl`. `Prompt` → `Action.Submit` or `Action.Execute`, depending on `prompt`. **`Run` is dropped**: cards can't run commands, and hosts must ask first. |
 | `Raster` (and `Html`, via lowering) | `Image` of `snapshot(node)`, with alt text | Without a snapshot: a subtle wrapping `TextBlock` with the node's text, or nothing if it has none. |
+| `Stack` with `when`, paged `List`, `SetState` | see [Widget-local state](#widget-local-state) | |
+
+### Widget-local state
+
+Cards have exactly one client-side behaviour that fits: `Action.ToggleVisibility` (1.2), which
+sets `isVisible` on elements by id. Because every state variable has a finite domain, the whole
+state space can be pre-rendered:
+
+- A `Stack` with `when: { name, equals }` is wrapped in `Container#ow-state-n`, hidden
+  (`isVisible: false`) unless the condition holds for the initial values.
+- A paged `List` puts each page's rows in its own `Container#ow-state-n` inside `ow-list-n`.
+- A `set` button is one `Action.ToggleVisibility` whose `targetElements` show every element for
+  the new value and hide every element for every other value of that variable.
+- `inc`, `dec` and `toggle` depend on the current value, so their `ActionSet` is drawn once per
+  value, each in its own `ow-state-n` Container shown only for that value; the copy's targets go
+  from that value to the next. At a bound the action has `isEnabled: false` (1.5).
+- List rows with a `set` action get it as their `selectAction`; `inc`/`dec`/`toggle` on list rows
+  are dropped in this mode.
+
+Everything happens in the host, without a round trip, in any host that supports 1.2+. Nested
+conditions work, since hiding a Container hides what's inside. The cost is size: every page and
+tab is in the card. The sun widget's large card holds four pages of days and four copies of its ‹ ›
+pair.
+
+`state: "execute"` is for hosts that re-render anyway (Windows widget providers, bots): the card
+shows `values` only (`State.resolve`), and a state button is
+`Action.Execute { verb: "omniwidget.setState", data: { omniwidget: "setState", name, op, value? } }`
+(`isEnabled: false` when it would change nothing). The host runs `State.apply(widget.state, values,
+data)`, keeps the values per widget, and sends `toCard(widget, { state: "execute", values })`
+again. `state: "static"` draws the defaults and drops state buttons.
+
+Reading a card back, hidden elements are skipped and our own `ToggleVisibility` actions (all
+targets `ow-state-*`) are dropped without a warning, so a pre-rendered card reads back as the
+widget in its initial state, without state.
 
 ### Bars
 
@@ -115,7 +151,8 @@ returns them, `decode` logs them with `Effect.logWarning`) keeps the loss visibl
 Not supported, and dropped with a warning:
 - inputs (`Input.*`): the IR has no input nodes
 - `Media`, `Table` and `ImageSet` without a fallback
-- `Action.ShowCard` and `Action.ToggleVisibility`
+- `Action.ShowCard` and `Action.ToggleVisibility` (except our own state switches, dropped silently;
+  card state isn't read back)
 - Outlook-only actions (`Action.Http`, …)
 
 **Widget fields.** A card carries no widget id or size. The adapter uses `id: "adaptive-card"`,
@@ -167,9 +204,10 @@ node kind, in both bar modes.
 - **1.5 is the target.** Windows widget samples use 1.5 and 1.6, the PWA widget docs use 1.5, and
   Teams supports 1.5. What we use, and the version that introduced it:
   - 1.1: `selectAction`, `verticalContentAlignment`, `height`, px column widths
-  - 1.2: `ActionSet`, Column `style`, `minHeight`, `fallback`, `fontType`, `data:` image URIs
+  - 1.2: `ActionSet`, Column `style`, `minHeight`, `fallback`, `fontType`, `data:` image URIs,
+    `Action.ToggleVisibility`
   - 1.4: `Action.Execute`
-  - 1.5: `TextBlock.style: "heading"`
+  - 1.5: `TextBlock.style: "heading"`, `isEnabled` on actions
 - **1.6 adds:**
   - card `metadata`
   - input `labelPosition` / `labelWidth` / `inputStyle`

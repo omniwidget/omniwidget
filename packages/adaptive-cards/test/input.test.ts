@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { Effect, Schema } from "effect"
-import { Adapters, Ir, Source } from "@omniwidget/core"
+import { Adapters, Ir, Source, State } from "@omniwidget/core"
 import { SunWidget } from "@omniwidget/widget-sun"
 import { AdaptiveCardsInput, closeJson, read, toCard } from "../src/index.ts"
 import { kitchenSink } from "./fixtures/kitchen-sink.ts"
@@ -21,7 +21,9 @@ describe("round trip IR → card → IR", () => {
       const back = decoded(toCard(w))
       expect(back.warnings).toEqual([])
       expect(back.widget.title).toBe(w.title)
-      expect(json(back.widget).root).toEqual(json(new Ir.Widget({ ...w, root: expectedAfterRoundTrip(w.root)! })).root)
+      // State: the card holds every page, the reader sees the visible one (the defaults).
+      const shown = State.resolve(w)
+      expect(json(back.widget).root).toEqual(json(new Ir.Widget({ ...shown, root: expectedAfterRoundTrip(shown.root)! })).root)
     })
   }
 

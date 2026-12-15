@@ -14,7 +14,7 @@
  * into JSX (packages/raycast/template/omniwidget.tsx).
  */
 import { Effect } from "effect"
-import { type Adapters, Fidelity, type Ir } from "@omniwidget/core"
+import { type Adapters, Fidelity, type Ir, State } from "@omniwidget/core"
 
 /** Raycast `Color` enum values (`Color.Green === "raycast-green"`); any string is a valid `Color.Raw` too. */
 export type RaycastColor =
@@ -27,6 +27,8 @@ export type RaycastColor =
 export type RaycastAction =
   | { readonly kind: "OpenInBrowser"; readonly title: string; readonly url: string }
   | { readonly kind: "CopyToClipboard"; readonly title: string; readonly content: string }
+  /** Widget-local state: the extension runs `State.apply` in an `Action`'s `onAction` and re-maps with the new values. */
+  | { readonly kind: "SetState"; readonly title: string; readonly set: Ir.SetState }
 
 export type RaycastText = string | { readonly value: string; readonly color: RaycastColor }
 
@@ -123,6 +125,8 @@ export interface Options {
   readonly stale?: boolean
   /** Tooltip explaining why readings are stale. */
   readonly staleNote?: string
+  /** Widget-local state values to draw (default: the widget's defaults). */
+  readonly state?: State.Values
 }
 
 // ---------------------------------------------------------------------------
@@ -245,13 +249,16 @@ const attachHeadings = (entries: ReadonlyArray<Entry>): Array<Entry> => {
   const out: Array<Entry> = []
   for (let i = 0; i < entries.length; i++) {
     const e = entries[i]!
-    const next = entries[i + 1]
+    // Buttons between a heading and its list (‹ › paging) become card actions anyway.
+    let j = i + 1
+    while (entries[j]?.kind === "button") j++
+    const next = entries[j]
     if (
       e.kind === "text" && e.lines.length === 1 && next?.kind === "list" &&
       (e.lines[0]!.style === "title" || e.lines[0]!.style === "headline")
     ) {
-      out.push({ ...next, heading: e.lines[0]!.text })
-      i++
+      out.push(...entries.slice(i + 1, j), { ...next, heading: e.lines[0]!.text })
+      i = j
       continue
     }
     out.push(e)
@@ -297,8 +304,23 @@ export const rangeFraction = (r: typeof Ir.Range.Type): number => {
 const rangeLabel = (r: typeof Ir.Range.Type) =>
   r.labels?.length ? [...r.labels].sort((a, b) => a.at - b.at).map((l) => l.text).join(" – ") : undefined
 
-const toAction = (label: string, a: Ir.Action, losses: Array<string>): RaycastAction | undefined => {
+/** An action title for a state button: its label, unless that's only a glyph such as "‹". */
+const stateTitle = (label: string, a: Ir.SetState) =>
+  /[\p{L}\p{N}]/u.test(label)
+    ? label
+    : a.op === "inc"
+    ? `Next ${a.name}`
+    : a.op === "dec"
+    ? `Previous ${a.name}`
+    : a.op === "toggle"
+    ? `Toggle ${a.name}`
+    : `Show ${String(a.value)}`
+
+const toAction = (label: string, a: Ir.Action, losses: Array<string>, vars?: ReadonlyArray<Ir.StateVar>, values?: State.Values): RaycastAction | undefined => {
   switch (a._tag) {
+    case "SetState":
+      // Buttons that would change nothing (first page's ‹, the current tab) are left out.
+      return State.isNoop(vars, values ?? {}, a) ? undefined : { kind: "SetState", title: stateTitle(label, a), set: a }
     case "OpenUrl":
       return { kind: "OpenInBrowser", title: label || "Open", url: a.url }
     case "Prompt":
@@ -339,8 +361,12 @@ const chooseTemplate = (entries: ReadonlyArray<Entry>): RaycastTemplate => {
 const lineText = (lines: ReadonlyArray<Line>) => lines.map((l) => l.text).join(" · ")
 
 /** IR widget → a Raycast card description (template + props), plain JSON. */
-export const toRaycast = (widget: Ir.Widget, options: Options = {}): RaycastCard => {
+export const toRaycast = (stateful: Ir.Widget, options: Options = {}): RaycastCard => {
   const losses: Array<string> = []
+  // State: draw the current values; SetState buttons stay as callback actions.
+  const vars = stateful.state
+  const values = State.normalize(vars, options.state)
+  const widget = State.resolve(stateful, values, { actions: "keep" })
   const tags = countTags(widget.root, new Map())
   for (const [tag, n] of tags) {
     if (!capabilities.nodes.has(tag) && tag !== "Raster") losses.push(`${n} ${tag} node${n === 1 ? "" : "s"} dropped (no template can show ${tag})`)
@@ -358,7 +384,7 @@ export const toRaycast = (widget: Ir.Widget, options: Options = {}): RaycastCard
   const emptyState: EmptyState = { title: widget.title || widget.id, subtitle: "Nothing to show yet" }
 
   const itemActions = (label: string, a: Ir.Action | undefined) => {
-    const act = a && toAction(label, a, losses)
+    const act = a && toAction(label, a, losses, vars, values)
     return act ? { actions: [act] } : {}
   }
   const tooltip = (...parts: ReadonlyArray<string | undefined>) => {
@@ -367,7 +393,7 @@ export const toRaycast = (widget: Ir.Widget, options: Options = {}): RaycastCard
   }
   for (const e of entries) {
     if (e.kind === "button") {
-      const a = toAction(e.node.label, e.node.action, losses)
+      const a = toAction(e.node.label, e.node.action, losses, vars, values)
       if (a) actions.push(a)
     }
   }
