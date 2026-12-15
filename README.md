@@ -87,7 +87,7 @@ output adapter.
 | [Data sources](docs/data-sources.md) | `<ow-data>`, templates, approvals and the threat model |
 | [IR reference](docs/ir.md) | Every node, field and constraint |
 | [Writing a widget](docs/writing-a-widget.md) | TypeScript widget sources: settings, loaders, per-size views, tests |
-| [Widget catalog](docs/widgets.md) | The seven widgets that ship |
+| [Widget catalog](docs/widgets.md) | The nine widgets that ship |
 | [Renderers](docs/renderers.md) | Web and SwiftUI, shared layout rules, rasterizing |
 | [MCP server](docs/mcp.md) | Tools, live preview, registering with Claude, conformance |
 | [Companion app](docs/companion.md) | widgetd and the floating-panel app |
@@ -111,7 +111,7 @@ packages/raycast         Raycast mapping + extension generator
 packages/adaptive-cards  Adaptive Cards in and out
 packages/a2ui            A2UI input adapter
 packages/widgets         registry of the widgets that ship
-widgets/*                the widgets (sun, weather, world-clocks, countdown, system, github-prs, habits)
+widgets/*                the widgets (sun, weather, world-clocks, countdown, system, batteries, now-playing, github-prs, habits)
 apps/swift-render        SwiftUI renderer (OmniWidgetUI) + owrender CLI
 apps/companion           floating-panel companion app
 apps/macos               Omniwidget.app + WidgetKit extension (XcodeGen)

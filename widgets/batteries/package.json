@@ -1,0 +1,11 @@
+{
+  "name": "@omniwidget/widget-batteries",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/widget.ts"
+  },
+  "dependencies": {
+    "@omniwidget/core": "workspace:*"
+  }
+}

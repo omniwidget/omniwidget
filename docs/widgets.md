@@ -20,8 +20,9 @@ bun scripts/render.ts out --sample        # sample data: out/gallery.html + out/
 bun scripts/render.ts out --only weather  # run the real loader for one widget
 ```
 
-Without `--sample`, loaders run for real, so the system, github-prs and habits
-renders contain your machine's data and your PRs. Don't publish those. A
+Without `--sample`, loaders run for real, so the system, batteries,
+now-playing, github-prs and habits renders contain your machine's data, your
+devices, what you're listening to and your PRs. Don't publish those. A
 loader that fails falls back to its sample.
 
 | Widget | Shows | Data source | Runs in | Sizes |
@@ -31,13 +32,16 @@ loader that fails falls back to its sample.
 | [World Clocks](#world-clocks) | time, day offset, day/night in 2–4 cities | `Intl` + solar maths | anywhere | S M L |
 | [Countdown](#countdown) | days to dates, progress since a start | settings only | anywhere | S M L |
 | [System](#system) | CPU, memory, disk, battery | `top`, `vm_stat`, `sysctl`, `df`, `pmset` | macOS | S M L |
+| [Batteries](#batteries) | the Mac's battery, AirPods (left, right, case), keyboards, mice, controllers | `pmset -g accps`, `ioreg`, `system_profiler` | macOS | S M L W |
+| [Now Playing](#now-playing) | track, artist, progress, playback buttons | `osascript` (Music, Spotify) | macOS | S M |
 | [GitHub PRs](#github-prs) | PRs to review, your PRs, CI and review state | `gh api graphql` | Bun + `gh` | S M L |
 | [Habits](#habits) | today's habits, streaks, last 14 days | a local JSON file | Bun | S M L |
 
 Between them they use every IR node except `Image` and `Html` (see the gaps
 below; `Raster` only comes from lowering), every action (`SetState` in the
 sun and weather widgets), both gauge variants, every chart kind (line, bar,
-area; several series in Habits) and `Vector` (the weather icons).
+area; several series in Habits) and `Vector` (the weather icons, the batteries' device icons, the Now
+Playing cover).
 
 ## Sunrise & Sunset
 
@@ -151,6 +155,102 @@ implementation, loaded lazily):
 | disk | `df -k <volume>` |
 | battery | `pmset -g batt` (absent on desktops → no battery ring) |
 | OS | `sw_vers -productVersion` |
+
+## Batteries
+
+`@omniwidget/widget-batteries` · refresh 1 min · pale green. **macOS only.**
+
+- **Small**: up to four ring gauges with a small device icon and a short
+  label (Mac, Buds, Keys, Mouse, Game…).
+- **Medium**: a header with a "2 low" or "Charging" badge, then up to four
+  devices: icon, ring labelled with the name, and under it the Mac's time
+  left or the AirPods' left and right buds ("L 68 · R 61").
+- **Wide**: the medium layout with up to six devices.
+- **Large**: four rings, then a row per device (up to six): icon, name,
+  detail ("L 68 · R 61 · Case 45⚡︎", "3:05 left", "Mouse · Low") and the
+  percentage in its tone.
+
+The Mac comes first, then the lowest battery first. A ring is amber at or
+below the low-battery threshold, red at half of it, green while charging.
+Device icons (laptop, earbuds, headphones, keyboard, mouse, trackpad, game
+controller, generic battery) are [vectors](html-dialect.md#vector-graphics)
+in the foreground colour; a charging device gets a bolt in the success
+colour. Earbuds count as charging when a bud does; the case shows its own
+⚡︎ in the detail. With nothing to show (a desktop with no devices, or all
+hidden) the widget says "No batteries".
+
+| Setting | Type | Default |
+|---|---|---|
+| `lowBattery` | percent, 5–50 | `20` |
+| `hide` | device names to leave out (as shown, or as in Bluetooth settings; case-insensitive; `"Mac"` hides the Mac) | `[]` |
+| `showMac` | boolean | `true` |
+| `shortNames` | boolean: "Sam’s AirPods Pro" → "AirPods Pro" | `true` |
+
+Data, from three tools that overlap (`widgets/batteries/src/parse.ts`):
+
+| Tool | Gives | Cost |
+|---|---|---|
+| `pmset -g accps` | the Mac's battery (percent, charging, time left, on AC) and Bluetooth accessories macOS tracks: each AirPods bud, the case (`… Case`), AirPods Max, with charging state | ~10 ms, every refresh |
+| `ioreg -r -k BatteryPercent` | HID devices with `BatteryPercent`: Magic Keyboard, Mouse, Trackpad (`Product`, `DeviceAddress`, `BatteryStatusFlags`) | ~25 ms, every refresh |
+| `system_profiler SPBluetoothDataType -json` | connected devices' `device_batteryLevelLeft` / `Right` / `Case` / `Main` and `device_minorType` | 0.1–2 s; cached for 2 minutes, 8 s timeout |
+
+pmset's levels are used on every refresh; system_profiler only says which bud
+is left and which is right (matched by level; if they don't match, pmset
+lists the left bud first) and adds devices pmset misses; ioreg adds HID
+devices neither lists. Duplicates are matched by name or Bluetooth address.
+pmset prints names in Mac Roman, so command output is read as UTF-8 with a
+Mac Roman fallback. Desktops simply have no `InternalBattery` line. If ioreg
+or system_profiler fail, the widget carries on without them.
+
+Checked on macOS 27 (MacBook with AirPods Pro and AirPods Max): pmset listed
+both buds, the case and the Max; system_profiler had the buds and case but no
+level for the Max. Not verified on this machine: Magic Keyboard / Mouse /
+Trackpad and game controllers (none connected), so the ioreg fixture follows
+the tool's documented shape, and charging for HID devices reads bit 1 of
+`BatteryStatusFlags`, which is an assumption.
+
+## Now Playing
+
+`@omniwidget/widget-now-playing` · refresh 15 s · dark plum. **macOS only.**
+On Raycast the cover and buttons are dropped (no vectors or `Run` there).
+
+- **Small**: the cover with title and artist beside it, a progress bar,
+  and ⏮︎ ⏯ ⏭︎ buttons (elapsed and remaining time instead, without
+  controls).
+- **Medium**: a larger cover; app and state ("Music · Playing"), title,
+  artist — album, progress bar, and elapsed time, the three buttons and the
+  time left in one row.
+
+Nothing playing reads "Nothing playing" (or "Music is open but stopped"); if
+macOS refuses Automation access, the widget says where to allow it.
+
+| Setting | Type | Default |
+|---|---|---|
+| `players` | 1–2 of `"Music"`, `"Spotify"`, in order of preference | `["Music", "Spotify"]` |
+| `showControls` | boolean | `true` |
+
+Data: one JavaScript for Automation script, `osascript -l JavaScript -e …`
+(`widgets/now-playing/src/player.ts`). For each app it checks
+`Application(name).running()` first, which never launches the app, and reads
+nothing else from an app that isn't open; then `playerState`,
+`currentTrack`'s name, artist, album and duration, and `playerPosition`. The
+first app that is playing wins, else the first that's paused. Spotify reports
+durations in milliseconds, Music in seconds. The first run triggers macOS's
+Automation prompt ("… wants to control Music"); the permission belongs to the
+process that runs widgetd (or your terminal).
+
+The buttons are `Run` actions, `osascript -e 'tell application "Music" to
+playpause'` (and `previous track`, `next track`), for whichever app is
+showing; hosts ask before running commands.
+
+The cover is a vector placeholder, a record whose label takes the app's
+colour: album art would need the private MediaRemote framework (restricted on
+recent macOS) or Music writing artwork files, and SwiftUI doesn't draw
+`Image` yet. Spotify's `artworkUrl` would be cheap once images are drawn.
+
+The position is a snapshot taken at each refresh, so the bar moves in 15 s
+steps. The macOS widget will get event-driven reloads later (on track
+changes), instead of polling.
 
 ## GitHub PRs
 

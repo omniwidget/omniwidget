@@ -1,0 +1,66 @@
+{
+  "SPBluetoothDataType" : [
+    {
+      "controller_properties" : {
+        "controller_address" : "00:00:00:00:00:01",
+        "controller_chipset" : "BCM_4388C2",
+        "controller_discoverable" : "attrib_off",
+        "controller_firmwareVersion" : "23.1.415.1024",
+        "controller_productID" : "0x4A0F",
+        "controller_state" : "attrib_on",
+        "controller_supportedServices" : "0x392039 < HFP AVRCP A2DP HID Braille LEA AACP GATT SerialPort >",
+        "controller_transport" : "PCIe",
+        "controller_vendorID" : "0x004C (Apple)"
+      },
+      "device_connected" : [
+        {
+          "Sam’s AirPods Max" : {
+            "device_address" : "00:00:00:00:00:10",
+            "device_firmwareVersion" : "9B47",
+            "device_minorType" : "Headphones",
+            "device_productID" : "0x202D",
+            "device_rssi" : "-85",
+            "device_serialNumber" : "XXXXXXXXXX",
+            "device_services" : "0x980019 < HFP AVRCP A2DP AACP GATT ACL >",
+            "device_vendorID" : "0x004C"
+          }
+        },
+        {
+          "Sam’s AirPods Pro" : {
+            "device_address" : "00:00:00:00:00:11",
+            "device_batteryLevelCase" : "75%",
+            "device_batteryLevelLeft" : "89%",
+            "device_batteryLevelRight" : "61%",
+            "device_caseVersion" : "9B47",
+            "device_firmwareVersion" : "9B47",
+            "device_minorType" : "Headphones",
+            "device_productID" : "0x2027",
+            "device_rssi" : "-35",
+            "device_serialNumber" : "XXXXXXXXXX",
+            "device_serialNumberLeft" : "XXXXXXXXXXXXXXXXXX",
+            "device_serialNumberRight" : "XXXXXXXXXXXXXXXXXX",
+            "device_services" : "0x980019 < HFP AVRCP A2DP AACP GATT ACL >",
+            "device_vendorID" : "0x004C"
+          }
+        },
+        {
+          "Game Controller" : {
+            "device_address" : "00:00:00:00:00:12",
+            "device_batteryLevelMain" : "40%",
+            "device_minorType" : "Gamepad",
+            "device_productID" : "0x0CE6",
+            "device_vendorID" : "0x054C"
+          }
+        }
+      ],
+      "device_not_connected" : [
+        {
+          "Magic Keyboard" : {
+            "device_address" : "00:00:00:00:00:13",
+            "device_minorType" : "Keyboard"
+          }
+        }
+      ]
+    }
+  ]
+}

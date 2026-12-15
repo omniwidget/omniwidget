@@ -39,6 +39,8 @@
     "@omniwidget/widget-countdown": "workspace:*",
     "@omniwidget/widget-github-prs": "workspace:*",
     "@omniwidget/widget-habits": "workspace:*",
+    "@omniwidget/widget-batteries": "workspace:*",
+    "@omniwidget/widget-now-playing": "workspace:*",
     "@omniwidget/widget-system": "workspace:*",
     "@omniwidget/widget-weather": "workspace:*",
     "@omniwidget/widget-world-clocks": "workspace:*",
