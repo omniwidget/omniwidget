@@ -13,8 +13,20 @@ export const decode = (bytes: Uint8Array): string => {
   try {
     return new TextDecoder("utf-8", { fatal: true }).decode(bytes)
   } catch {
-    return new TextDecoder("macintosh").decode(bytes)
+    return decodeMacRoman(bytes)
   }
+}
+
+// Mac Roman's upper half (0x80–0xFF). Inlined because a `bun build --compile`
+// binary (the widgetd embedded in Omniwidget.app) has no "macintosh" decoder.
+const MAC_ROMAN_HIGH =
+  "ÄÅÇÉÑÖÜáàâäãåçéèêëíìîïñóòôöõúùûü†°¢£§•¶ß®©™´¨≠ÆØ∞±≤≥¥µ∂∑∏π∫ªºΩæø" +
+  "¿¡¬√ƒ≈∆«»…\u00A0ÀÃÕŒœ–—“”‘’÷◊ÿŸ⁄€‹›ﬁﬂ‡·‚„‰ÂÊÁËÈÍÎÏÌÓÔ\uF8FFÒÚÛÙıˆ˜¯˘˙˚¸˝˛ˇ"
+
+export const decodeMacRoman = (bytes: Uint8Array): string => {
+  let out = ""
+  for (const b of bytes) out += b < 0x80 ? String.fromCharCode(b) : MAC_ROMAN_HIGH[b - 0x80]!
+  return out
 }
 
 export const run = (adapter: string, command: string, args: ReadonlyArray<string>) =>

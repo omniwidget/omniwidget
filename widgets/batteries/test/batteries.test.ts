@@ -194,3 +194,10 @@ test.skipIf(process.platform !== "darwin" || !process.env.OW_LIVE)("live loader 
   const d = await runPromise(BatteriesWidget.load(BatteriesWidget.defaults))
   for (const x of d.devices) expect(x.level).toBeGreaterThanOrEqual(0)
 })
+
+test("decodeMacRoman matches the platform's Mac Roman decoder for every byte", async () => {
+  const { decodeMacRoman } = await import("../src/shell.ts")
+  const all = Uint8Array.from({ length: 256 }, (_, i) => i)
+  expect(decodeMacRoman(all)).toBe(new TextDecoder("macintosh").decode(all))
+  expect(decodeMacRoman(Uint8Array.of(0xd5))).toBe("’")
+})
