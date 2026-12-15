@@ -11,14 +11,23 @@
  * removed ones stop (and their files go), and instances whose widget, size or
  * settings changed restart. Position and visibility changes (written by the
  * companion app) don't restart anything.
+ *
+ * An instance's `widget` is a built-in source id (Registry.ts) or the id of a
+ * declarative widget saved in `<dataDir>/widgets/` (Library.ts, written by
+ * the MCP server). Declarative instances restart when their HTML or the
+ * approval of one of their sources changes; their unapproved shell/mcp
+ * sources never run and are listed in `<dataDir>/pending.json` (Approvals.ts).
  */
 import { homedir } from "node:os"
 import { join } from "node:path"
 import { Config, Context, Duration, Effect, FiberMap, Layer, Option, Predicate, Ref, Schedule, Schema, Semaphore, Stream } from "effect"
-import { Ir, Platform, Source } from "@omniwidget/core"
+import { Declarative, Ir, Platform, Source } from "@omniwidget/core"
+import { approvalHash, approvalsPath, isApprovedIn, pendingItems, pendingPath, readApprovals } from "./Approvals.ts"
 import { CSS, render } from "@omniwidget/web"
 import { Files } from "./Files.ts"
 import { defaultInstances, type Instance, InstancesJson } from "./Instances.ts"
+import { gatedSpecs, libraryDir, readSaved, type SavedWidget } from "./Library.ts"
+import { McpServers } from "./McpServers.ts"
 import { type AnySource, Sources } from "./Registry.ts"
 
 /** Seconds between refreshes for sources that don't say. */
@@ -70,7 +79,10 @@ export class Daemon extends Context.Service<Daemon, {
     Effect.gen(function*() {
       const files = yield* Files
       const sources = yield* Sources
-      const p = paths(yield* DataDir)
+      const dataDir = yield* DataDir
+      const p = paths(dataDir)
+      const mcp = yield* Effect.serviceOption(McpServers)
+      const lastPending = yield* Ref.make("")
       const fibers = yield* FiberMap.make<string>()
       /** Instance id → key of what it's running (widget, size, settings). */
       const state = yield* Ref.make(new Map<string, string>())
@@ -106,9 +118,27 @@ export class Daemon extends Context.Service<Daemon, {
 
       const reconcile = Effect.gen(function*() {
         const file = yield* readInstances
+        const approvals = yield* readApprovals(files, dataDir)
+        const runtime: Declarative.Runtime = {
+          isApproved: isApprovedIn(approvals),
+          mcp: Option.getOrUndefined(Option.map(mcp, (m) => m.call))
+        }
+        const declarative: Array<{ instance: Instance; saved: SavedWidget }> = []
         const desired = new Map<string, { inst: Instance; source: AnySource; key: string }>()
         for (const inst of file.instances) {
-          const source = sources.get(inst.widget)
+          let source = sources.get(inst.widget)
+          /** For declarative widgets: what they run and which of it is approved. */
+          let version: unknown = null
+          if (!source && !desired.has(inst.id)) {
+            const saved = yield* readSaved(files, dataDir, inst.widget)
+            if (Option.isSome(saved)) {
+              const s = saved.value
+              source = Declarative.source({ id: s.id, html: s.html, title: s.widget.title }, runtime)
+              const approved = gatedSpecs(s).filter(runtime.isApproved).map(approvalHash).sort()
+              version = [Bun.hash(s.html).toString(36), s.widget.title, approved]
+              declarative.push({ instance: inst, saved: s })
+            }
+          }
           if (desired.has(inst.id)) {
             yield* Effect.logWarning(`duplicate instance id ${inst.id}; ignoring the later one`)
           } else if (!source) {
@@ -116,7 +146,7 @@ export class Daemon extends Context.Service<Daemon, {
           } else if (!source.sizes.includes(inst.size)) {
             yield* Effect.logWarning(`instance ${inst.id}: ${inst.widget} has no ${inst.size} size`)
           } else {
-            const key = JSON.stringify([inst.widget, inst.size, inst.settings ?? null])
+            const key = JSON.stringify([inst.widget, inst.size, inst.settings ?? null, version])
             desired.set(inst.id, { inst, source, key })
           }
         }
@@ -138,6 +168,15 @@ export class Daemon extends Context.Service<Daemon, {
           yield* FiberMap.run(fibers, id, runInstance(inst, source))
         }
         yield* Ref.set(state, new Map([...desired].map(([id, d]) => [id, d.key])))
+
+        const pending = JSON.stringify(pendingItems(declarative, approvals))
+        if (pending !== (yield* Ref.get(lastPending))) {
+          yield* files.writeAtomic(
+            pendingPath(dataDir),
+            JSON.stringify({ updatedAt: new Date().toISOString(), pending: JSON.parse(pending) }, null, 2) + "\n"
+          )
+          yield* Ref.set(lastPending, pending)
+        }
       }).pipe(
         Effect.catch((error) => Effect.logError(`can't apply ${p.instancesFile}; keeping current instances`, error)),
         lock.withPermits(1)
@@ -150,17 +189,24 @@ export class Daemon extends Context.Service<Daemon, {
   )
 }
 
-/** Runs the daemon: reconcile once, then again whenever `instances.json` changes. */
+/**
+ * Runs the daemon: reconcile once, then again whenever `instances.json`,
+ * `approvals.json` or a saved declarative widget changes.
+ */
 export const Watcher = Layer.effectDiscard(Effect.gen(function*() {
   const daemon = yield* Daemon
   const files = yield* Files
   const dataDir = yield* DataDir
   yield* Effect.logInfo(`widgetd: data dir ${dataDir}`)
   yield* daemon.reconcile
-  yield* files.watch(dataDir, "instances.json").pipe(
+  const approvals = approvalsPath(dataDir).slice(dataDir.length + 1)
+  yield* Stream.merge(
+    files.watch(dataDir, (name) => name === "instances.json" || name === approvals),
+    files.watch(libraryDir(dataDir), (name) => name.endsWith(".json"))
+  ).pipe(
     Stream.debounce(Duration.millis(150)),
     Stream.runForEach(() => daemon.reconcile),
-    Effect.catch((error) => Effect.logError("watching instances.json failed", error)),
+    Effect.catch((error) => Effect.logError("watching the data dir failed", error)),
     Effect.forkScoped
   )
 }))
@@ -168,7 +214,13 @@ export const Watcher = Layer.effectDiscard(Effect.gen(function*() {
 /** Everything but the data dir, sources and file system. */
 export const layerNoDeps = Watcher.pipe(Layer.provideMerge(Daemon.layerNoDeps))
 
+/** The MCP data provider, for the servers in `<dataDir>/mcp.json`. */
+export const mcpServersLayer = Layer.unwrap(Effect.gen(function*() {
+  return McpServers.layerAt(yield* DataDir)
+}))
+
 /** The production daemon. */
 export const layer = layerNoDeps.pipe(
+  Layer.provide(mcpServersLayer),
   Layer.provide([Files.layer, Sources.layer, DataDir.layer, Platform.layer])
 )

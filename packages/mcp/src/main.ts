@@ -4,8 +4,9 @@
  *
  *   bun packages/mcp/src/main.ts
  *
- * Widgets are saved under OMNIWIDGET_DATA_DIR, by default
- * ~/Library/Application Support/omniwidget/widgets/.
+ * Widgets are saved in <dataDir>/widgets/ and put on the desktop through
+ * <dataDir>/instances.json, where dataDir is OMNIWIDGET_DATA_DIR, by default
+ * ~/Library/Application Support/omniwidget (shared with widgetd).
  */
 import { Layer } from "effect"
 import { BunRuntime } from "@effect/platform-bun"

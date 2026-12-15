@@ -92,6 +92,9 @@ const toNodes = (node: ChildNode): ReadonlyArray<Node> => {
   }
 
   switch (name) {
+    case "ow-data":
+      // Data specs for declarative widgets (Declarative.ts); never drawn.
+      return []
     case "h1":
     case "h2":
       return [textNode(el, "title")]

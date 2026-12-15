@@ -6,16 +6,18 @@ import { Effect, Layer, Logger } from "effect"
 import { McpProtocol, McpServer } from "effect/ai"
 import { BunFileSystem, BunStdio } from "@effect/platform-bun"
 import { Preview, PREVIEW_MIME_TYPE, PREVIEW_URI } from "./Preview.ts"
-import { WidgetToolkit, WidgetToolkitLayer } from "./Tools.ts"
+import { ToolDeps, WidgetToolkit, WidgetToolkitLayer } from "./Tools.ts"
 import { WidgetStore } from "./Widgets.ts"
 
 export const NAME = "omniwidget"
 export const VERSION = "0.1.0"
 
 export const INSTRUCTIONS =
-  "omniwidget turns semantic HTML into native widgets (macOS WidgetKit, Raycast, web, chat previews). " +
-  "Call widget_guide once before your first create_widget, then create_widget with a title, size and the HTML. " +
-  "Use update_widget to iterate on a widget instead of creating a new one."
+  "omniwidget turns semantic HTML into native widgets (macOS WidgetKit, Raycast, the desktop companion app, chat previews). " +
+  "Call widget_guide once before your first create_widget, then create_widget with a title, size and the HTML; " +
+  "it goes on the user's desktop and stays live. For live data use <ow-data> sources and {{…}} placeholders with samples. " +
+  "Use update_widget to iterate on a widget instead of creating a new one. Shell and MCP data sources need the user's " +
+  "approval: relay the instructions create_widget returns; you can't approve them yourself."
 
 export const PROTOCOLS = [
   McpProtocol.v2025_11_25,
@@ -46,7 +48,7 @@ export const PreviewResource = Layer.unwrap(Effect.gen(function*() {
 /** Everything the server registers, with the store and preview it needs. */
 export const Registrations = Layer.mergeAll(McpServer.toolkit(WidgetToolkit), PreviewResource).pipe(
   Layer.provide(WidgetToolkitLayer),
-  Layer.provide(Layer.mergeAll(WidgetStore.layer, Preview.layer))
+  Layer.provide(Layer.mergeAll(WidgetStore.layer, Preview.layer, ToolDeps))
 )
 
 /** Logs go to stderr: stdout carries the protocol. */

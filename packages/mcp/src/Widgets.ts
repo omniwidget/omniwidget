@@ -1,10 +1,16 @@
 /**
  * Widgets an agent made over MCP: the HTML it wrote, the IR parsed from it,
- * and a store that keeps them in memory and as one JSON file per widget.
+ * and a store that keeps them in memory and as one JSON file per widget in
+ * the data dir widgetd and the companion app share:
+ *
+ *   <dataDir>/widgets/<id>.json   (widgetd runs these as declarative sources)
+ *
+ * The HTML may be a declarative template (`<ow-data>` + `{{…}}`); the stored
+ * IR is then the template rendered with its sample data.
  */
 import { Config, Context, Effect, FileSystem, Layer, Ref, Schema } from "effect"
-import { HtmlDialect, Ir } from "@omniwidget/core"
-import { homedir } from "node:os"
+import { Declarative, Ir } from "@omniwidget/core"
+import { DataDir as DaemonDataDir, libraryDir } from "@omniwidget/daemon"
 import { join } from "node:path"
 
 export class WidgetError extends Schema.TaggedError<WidgetError>()("WidgetError", {
@@ -29,14 +35,17 @@ const StoredWidgetJson = Schema.fromJsonString(StoredWidget)
 const decodeStored = Schema.decodeUnknownEffect(StoredWidgetJson)
 const encodeStored = Schema.encodeEffect(StoredWidgetJson)
 
-/** HTML + overrides → validated widget. Tool arguments win over `<ow-widget>` attributes. */
+/**
+ * HTML + overrides → validated widget. Tool arguments win over `<ow-widget>`
+ * attributes. Templates render with their `sample` data.
+ */
 export const build = (
   html: string,
   options: { readonly id: string; readonly title?: string | undefined; readonly size?: Ir.Size | undefined }
 ): Effect.Effect<Ir.Widget, WidgetError> =>
   Effect.try({
     try: () => {
-      const parsed = HtmlDialect.parse(html, options.id)
+      const parsed = Declarative.preview(html, options.id)
       return new Ir.Widget({
         ...parsed,
         id: options.id,
@@ -96,6 +105,19 @@ export const analyze = (widget: Ir.Widget): Analysis => {
   return { nodes, warnings }
 }
 
+/** Template and `<ow-data>` problems in the HTML. */
+export const analyzeTemplate = (html: string): ReadonlyArray<string> => {
+  const def = Declarative.define(html)
+  const missingSamples = def.specs.filter((s) => s.sample === undefined).map((s) => s.name)
+  return [
+    ...def.errors.map((e) => `Ignored ${e}`),
+    ...def.warnings,
+    ...(missingSamples.length > 0
+      ? [`No sample for ${missingSamples.join(", ")}: add sample='…' (JSON shaped like the selected data) so previews show something before the data loads.`]
+      : [])
+  ]
+}
+
 export const summarize = (widget: Ir.Widget, analysis: Analysis): string => {
   const kinds = Object.entries(analysis.nodes).map(([k, n]) => `${k}×${n}`).join(", ")
   return [
@@ -109,12 +131,16 @@ const slug = (title: string) =>
 
 const randomSuffix = Effect.sync(() => crypto.randomUUID().replace(/-/g, "").slice(0, 6))
 
-export const defaultDataDir = () => join(homedir(), "Library", "Application Support", "omniwidget", "widgets")
+export const defaultDataDir = () => DaemonDataDir.defaultPath
 
-/** Where widget JSON files live: `OMNIWIDGET_DATA_DIR`, else the macOS app support folder. */
-export const DataDir = Config.String("OMNIWIDGET_DATA_DIR").pipe(Config.withDefault(defaultDataDir()))
+/**
+ * The data dir shared with widgetd and the companion app: `OMNIWIDGET_DATA_DIR`,
+ * else `~/Library/Application Support/omniwidget`. Widgets go in its `widgets/`.
+ */
+export const DataDir = Config.NonEmptyString("OMNIWIDGET_DATA_DIR").pipe(Config.withDefault(defaultDataDir()))
 
 export class WidgetStore extends Context.Service<WidgetStore, {
+  /** The shared data dir (widgets live in its `widgets/`). */
   readonly dataDir: string
   readonly create: (input: { readonly title: string; readonly size?: Ir.Size | undefined; readonly html: string }) => Effect.Effect<StoredWidget, WidgetError>
   readonly update: (input: {
@@ -131,7 +157,8 @@ export class WidgetStore extends Context.Service<WidgetStore, {
     WidgetStore,
     Effect.gen(function*() {
       const fs = yield* FileSystem.FileSystem
-      const dataDir = yield* DataDir
+      const root = yield* DataDir
+      const dataDir = libraryDir(root)
       const fileOf = (id: string) => join(dataDir, `${id}.json`)
       const ioError = (what: string) => (cause: { readonly message: string }) =>
         new WidgetError({ message: `Could not ${what}: ${cause.message}` })
@@ -148,6 +175,17 @@ export class WidgetStore extends Context.Service<WidgetStore, {
         )
         if (stored._tag === "Some") loaded.set(stored.value.id, stored.value)
       }
+      // Before the shared data dir, OMNIWIDGET_DATA_DIR named the widgets folder itself: pick those up
+      // (they move into widgets/ the next time they're saved; instances.json and friends don't decode).
+      const legacy = new Set<string>()
+      for (const name of yield* fs.readDirectory(root).pipe(Effect.orElseSucceed(() => []))) {
+        if (!name.endsWith(".json")) continue
+        const stored = yield* fs.readFileString(join(root, name)).pipe(Effect.flatMap(decodeStored), Effect.option)
+        if (stored._tag === "Some" && !loaded.has(stored.value.id)) {
+          loaded.set(stored.value.id, stored.value)
+          legacy.add(stored.value.id)
+        }
+      }
       const widgets = yield* Ref.make(loaded)
 
       const save = Effect.fnUntraced(function*(stored: StoredWidget) {
@@ -155,6 +193,7 @@ export class WidgetStore extends Context.Service<WidgetStore, {
         const tmp = `${fileOf(stored.id)}.tmp`
         yield* fs.writeFileString(tmp, json).pipe(Effect.mapError(ioError(`write ${tmp}`)))
         yield* fs.rename(tmp, fileOf(stored.id)).pipe(Effect.mapError(ioError(`write ${fileOf(stored.id)}`)))
+        if (legacy.delete(stored.id)) yield* fs.remove(join(root, `${stored.id}.json`), { force: true }).pipe(Effect.ignore)
         yield* Ref.update(widgets, (m) => new Map(m).set(stored.id, stored))
         return stored
       })
@@ -170,7 +209,7 @@ export class WidgetStore extends Context.Service<WidgetStore, {
       const now = Effect.sync(() => new Date().toISOString())
 
       return WidgetStore.of({
-        dataDir,
+        dataDir: root,
         create: Effect.fnUntraced(function*({ title, size, html }) {
           const existing = yield* Ref.get(widgets)
           let id = `${slug(title)}-${yield* randomSuffix}`
@@ -195,6 +234,7 @@ export class WidgetStore extends Context.Service<WidgetStore, {
         remove: Effect.fnUntraced(function*(id: string) {
           yield* get(id)
           yield* fs.remove(fileOf(id), { force: true }).pipe(Effect.mapError(ioError(`delete ${fileOf(id)}`)))
+          if (legacy.delete(id)) yield* fs.remove(join(root, `${id}.json`), { force: true }).pipe(Effect.ignore)
           yield* Ref.update(widgets, (m) => {
             const next = new Map(m)
             next.delete(id)

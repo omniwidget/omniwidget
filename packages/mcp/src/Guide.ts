@@ -5,7 +5,7 @@
  */
 import { Schema } from "effect"
 
-export const Topic = Schema.Literals(["elements", "layout", "sizes", "colors", "actions", "examples"])
+export const Topic = Schema.Literals(["elements", "layout", "sizes", "colors", "actions", "data", "examples"])
 export type Topic = typeof Topic.Type
 export const TOPICS: ReadonlyArray<Topic> = Topic.literals
 
@@ -34,6 +34,22 @@ export const ELEMENTS: ReadonlyArray<ElementRow> = [
   { markup: "<button data-prompt=\"Show tomorrow\">Tomorrow</button>", node: "Button", notes: "needs an action (see actions); also <a href>" },
   { markup: "<svg viewBox=\"0 0 10 10\"><circle cx=\"5\" cy=\"5\" r=\"4\"/></svg>", node: "Html", notes: "anything else (<svg>, <canvas>, <script>, tables, custom elements) stays raw HTML: web only, a snapshot elsewhere — avoid" }
 ]
+
+/** A live widget: what the data section teaches, checked by the tests like the other samples. */
+export const DATA_EXAMPLE = `<ow-widget title="Next meetings" size="medium" refresh="300">
+  <ow-data name="wx" source="http" select="current"
+           url="https://api.open-meteo.com/v1/forecast?latitude=52.52&longitude=13.41&current=temperature_2m"
+           sample='{"temperature_2m": 18.4}'></ow-data>
+  <ow-data name="events" source="mcp" server="calendar" tool="list_events" args='{"max":3}' select="items"
+           sample='[{"title":"Standup","start":"2026-12-15T09:30:00Z","url":"https://cal.example.com/1"}]'></ow-data>
+  <div data-direction="horizontal" data-justify="between">
+    <ul>
+      <li data-each="events" data-limit="3" data-href="{{url}}">{{title}}<small>{{start | time}}</small></li>
+    </ul>
+    <span data-style="display">{{wx.temperature_2m | number:0}}°</span>
+  </div>
+  <small data-if="!events" data-tone="muted">Nothing scheduled</small>
+</ow-widget>`
 
 export const EXAMPLES: ReadonlyArray<{ readonly title: string; readonly html: string }> = [
   {
@@ -140,17 +156,50 @@ const actions = () =>
     "On `<button>` and `<a>` an action makes a Button; on `<li>` it makes the list item tappable."
   ].join("\n")
 
+const data = () =>
+  [
+    "## Live data",
+    "",
+    "Widgets can load their own data and refresh on the desktop. Declare each source with `<ow-data>` inside `<ow-widget>` and use it in `{{…}}` placeholders. `refresh` on `<ow-widget>` sets the seconds between loads (default 300, at least 15).",
+    "",
+    "| Source | Attributes | Permission |",
+    "|---|---|---|",
+    "| `<ow-data name=\"wx\" source=\"http\" url=\"https://…\">` | GET, JSON or text | runs without asking |",
+    "| `<ow-data name=\"up\" source=\"shell\" command=\"uptime\">` | `/bin/sh -c`, stdout as JSON or text | **the user must approve** |",
+    "| `<ow-data name=\"events\" source=\"mcp\" server=\"calendar\" tool=\"list_events\" args='{\"max\":3}'>` | a tool on an MCP server the user configured | **the user must approve** |",
+    "",
+    "Every source takes `select=\"items.0\"` (a dot path into the result), `timeout=\"10\"` (seconds) and **`sample='…'`: JSON shaped like the selected data. Always give a sample**: the preview renders it while you write, and galleries show it.",
+    "",
+    "Templates:",
+    "",
+    "- `{{wx.temperature_2m}}` inserts a value, always as text (HTML in data is shown as text, never run). Missing values render empty.",
+    "- `{{start | time}}` formats: `time`, `date`, `datetime`, `relative` (\"in 5 min\"), `number` / `number:1` (decimals), `percent` (0.42 → 42%), `upper`, `lower`, `length`, `truncate:20`, `default:\"n/a\"`. Chain with `|`.",
+    "- `data-each=\"events\"` repeats an element per array item (inside, `{{title}}` reads the item, `{{this}}` is the item itself, `{{@index}}` its position); `data-limit=\"3\"` caps it.",
+    "- `data-if=\"events\"` / `data-if=\"!events\"` keeps an element only if the value is non-empty / empty.",
+    "- URL attributes (`href`, `data-href`, `src`) take a whole value only: `data-href=\"{{url}}\"`, never `https://x/{{id}}`; it must be http(s). `data-run` and `style` never take data.",
+    "- `{{$status.events}}` is `ok`, `error` or `needs-approval`.",
+    "",
+    "`server` names an MCP server the user configured for omniwidget (`mcp.json` in its data dir); create_widget warns when it doesn't know one.",
+    "",
+    "Permissions: shell and mcp sources don't run until the user approves them on their machine; until then the desktop widget shows \"Needs approval\". create_widget tells you what needs approval and the command the user runs; relay it. You can't approve anything yourself (approval_status only reports). Changing a command, server, tool or args needs a new approval, so settle them before asking.",
+    "",
+    "```html",
+    DATA_EXAMPLE,
+    "```"
+  ].join("\n")
+
 const examples = () =>
   ["## Examples", ...EXAMPLES.flatMap((e) => ["", `### ${e.title}`, "", "```html", e.html, "```"])].join("\n")
 
-const SECTIONS: Record<Topic, () => string> = { elements, layout, sizes, colors, actions, examples }
+const SECTIONS: Record<Topic, () => string> = { elements, layout, sizes, colors, actions, data, examples }
 
 const INTRO = [
   "# Writing omniwidget widgets",
   "",
   "Write one widget as semantic HTML; omniwidget reads its meaning into native nodes (WidgetKit, Raycast, the web, chat previews).",
   "Plain semantic HTML plus a few `data-` attributes and `ow-` elements. No CSS, no scripts.",
-  "Partial HTML parses too, so the preview builds up while you write. Put the most important content first."
+  "Partial HTML parses too, so the preview builds up while you write. Put the most important content first.",
+  "create_widget puts the widget on the user's desktop, where it stays live; for data that changes, use `<ow-data>` sources (see Live data)."
 ].join("\n")
 
 export const guide = (topics?: ReadonlyArray<Topic>): string => {

@@ -17,14 +17,22 @@ bun packages/mcp/src/main.ts      # or: bun run mcp
 ```
 
 It speaks MCP over stdin/stdout (protocol versions 2024-11-05 to 2025-11-25)
-and logs to stderr. Widgets are kept in memory and saved as one JSON file per
-widget in:
+and logs to stderr. It shares one data dir with widgetd and the companion app
+([Desktop widgets](companion.md)):
 
 - `$OMNIWIDGET_DATA_DIR`, if it's set
-- otherwise `~/Library/Application Support/omniwidget/widgets/`
+- otherwise `~/Library/Application Support/omniwidget/`
 
-Each file holds the widget's id, the HTML the agent wrote, timestamps, and its
-IR. Files already in the folder are loaded when the server starts.
+Widgets are kept in memory and saved as one JSON file per widget in
+`<dataDir>/widgets/` (the widget's id, the HTML the agent wrote, timestamps,
+and its IR). Files already there are loaded when the server starts. Widgets
+the agent puts on the desktop are added to `<dataDir>/instances.json`, which
+widgetd builds and the companion app shows.
+
+Before the shared data dir, `OMNIWIDGET_DATA_DIR` named the widgets folder
+itself; widget files found directly in the data dir are still read, and move
+into `widgets/` the next time they're saved. The default location didn't
+change (`…/omniwidget/widgets/`).
 
 ## Adding it to a client
 
@@ -58,12 +66,15 @@ Run `bun install` in the repository first.
 
 | Tool | Input | Returns |
 |---|---|---|
-| `widget_guide` | `topics?`: any of `elements`, `layout`, `sizes`, `colors`, `actions`, `examples` | Authoring guide as Markdown: the element → node table, layout attributes, sizes, colors, actions, examples. Agents should read it before their first widget. |
-| `create_widget` | `title`, `size?` (`small`, `medium`, `large`, `wide`), `html` | The new id, the count of each node kind, warnings, the HTML and the IR. |
-| `update_widget` | `id`, `html?`, `title?`, `size?` | The same as `create_widget`. Fields you leave out keep their current values. |
-| `list_widgets` | — | `{ widgets: [{ id, title, size, updatedAt }] }`, newest first. |
-| `get_widget` | `id` | The widget's HTML and IR, plus the same summary as `create_widget`. |
-| `delete_widget` | `id` | `{ id, deleted: true }`; removes the file too. |
+| `widget_guide` | `topics?`: any of `elements`, `layout`, `sizes`, `colors`, `actions`, `data`, `examples` | Authoring guide as Markdown: the element → node table, layout attributes, sizes, colors, actions, live data, examples. Agents should read it before their first widget. |
+| `create_widget` | `title`, `size?` (`small`, `medium`, `large`, `wide`), `html`, `show?` (default `true`), `position?` (`{ x, y }`) | The new id, the count of each node kind, warnings, the HTML and the IR; for declarative widgets also `data`, `sources` and `approval`; `instance` when it's on the desktop. |
+| `update_widget` | `id`, `html?`, `title?`, `size?` | The same as `create_widget`. Fields you leave out keep their current values; a new `size` resizes the desktop instance too. |
+| `list_widgets` | — | `{ widgets: [{ id, title, size, updatedAt, shown }] }`, newest first. |
+| `get_widget` | `id` | The widget's HTML and IR, plus the same summary as `create_widget`. On the desktop, the IR is widgetd's latest build (`data.mode: "desktop"`). |
+| `delete_widget` | `id` | `{ id, deleted: true }`; removes the file and its desktop instances. |
+| `show_widget` | `id`, `size?`, `position?` | `{ id, instance: { id, size, hidden } }`: adds the desktop instance, or resizes / moves / unhides it. |
+| `hide_widget` | `id` | The same; sets `hidden`, keeping the position. |
+| `approval_status` | `id` | `{ id, sources: [{ name, source, summary, needsApproval, approved }], approval: { needed, pending, instructions } }`. Read-only: it can't approve. |
 
 - **Title and size.** On create, `title` is required. `size` defaults to the
   `size` attribute of `<ow-widget>`, then `medium`. After that, the saved
@@ -77,6 +88,25 @@ Run `bun install` in the repository first.
   elements kept as raw HTML (`<svg>`, tables, custom elements: web surfaces
   draw them but native widgets only show a snapshot), `data-run` actions (they
   need the user's approval and can't run in a chat), and a missing title.
+- **Chat → desktop.** Unless `show: false`, `create_widget` adds an instance
+  with the widget's id to `instances.json` (at `position`, or the next spot
+  in a cascade from the top left), keeping any keys it doesn't know. widgetd
+  sees the new instance and the saved file, builds it, and the companion app
+  shows it; the result's `instance` and the text say so.
+- **Live data.** For declarative widgets ([Live data](data-sources.md)),
+  `create_widget` and `update_widget` run a first real load (up to 8
+  seconds): `http` sources, and `shell`/`mcp` ones the user already approved,
+  against the servers in `<dataDir>/mcp.json`. `widget` is rendered with
+  that data, samples filling in for whatever didn't load; `data.mode` is
+  `live`, `mixed` or `sample`, and `data.values` / `data.status` carry the
+  values and each source's state.
+- **Approval.** When a `shell` or `mcp` source isn't approved, `approval.needed`
+  is true and the text tells the agent what to ask for, e.g.
+  `Ask the user to approve it by running: bun …/packages/daemon/src/main.ts approve desk-3fk9qa`.
+  Nothing on this server can approve; `approval_status` reports progress.
+- **Template warnings.** Unknown formatters, `{{…}}` that refer to no source,
+  data in `data-run`/`style`/`on*` or spliced into URLs, invalid `<ow-data>`
+  elements, and sources without a `sample`.
 - **Errors.** An unknown id or HTML that doesn't produce a valid widget comes
   back as a tool error (`isError: true`) with a message the agent can act on.
   Ids are lowercase letters, digits and dashes; anything else is rejected
@@ -104,13 +134,16 @@ the app side of MCP Apps (JSON-RPC 2.0 over `postMessage`, protocol
    capabilities), applies the host context, sends
    `ui/notifications/initialized`, and only then starts reporting its size.
 2. On every `ui/notifications/tool-input-partial` it parses `arguments.html`
-   as it is so far and re-renders. The parser accepts incomplete HTML, so
+   as it is so far and re-renders. (Templates still show their raw `{{…}}`
+   here until the page renders them with `Declarative.preview`, which
+   applies the `sample` data; see Limits.) The parser accepts incomplete HTML, so
    the widget builds up while the agent streams the tool call. The page only
    touches the DOM when the rendered markup changed, and keeps the last good
    frame if a chunk can't be rendered. `ui/notifications/tool-input` renders
    the complete arguments.
-3. On `ui/notifications/tool-result` it renders the saved IR from
-   `structuredContent.widget`. This is the final answer, and it's how
+3. On `ui/notifications/tool-result` it renders the IR from
+   `structuredContent.widget` (for declarative widgets: with the first real
+   load, samples filling in). This is the final answer, and it's how
    `get_widget` and `update_widget` calls without HTML show something. A
    failed call shows its error message under the preview;
    `ui/notifications/tool-cancelled` shows its reason.
@@ -141,7 +174,10 @@ the app side of MCP Apps (JSON-RPC 2.0 over `postMessage`, protocol
 ## Tests
 
 `bun test packages/mcp` runs every tool end to end through Effect's in-memory
-MCP client (`McpTest`), including that results decode as `Ir.Widget` and that
+MCP client (`McpTest`); `test/e2e.test.ts` goes from `create_widget` with a
+declarative widget to widgetd's IR (http data at once, "Needs approval" and
+`pending.json` for an MCP source on a fake stdio server, live data after
+`approve`, then hide, show and delete); including that results decode as `Ir.Widget` and that
 widgets survive a restart; checks that the preview resource has the right
 MIME type and protocol handlers; checks that the guide's samples parse to the
 nodes it claims and that it covers every element in this repo's dialect
@@ -228,9 +264,15 @@ Not done (spec `2026-01-26` unless noted):
   shipping MCP Apps host (Claude, ChatGPT, VS Code).
   Hosts differ in whether they stream `tool-input-partial` at all; without
   it the preview appears when the call completes.
-- Widgets are static: the server stores the HTML an agent wrote, not a
-  `WidgetSource` with a `load` function, so there's no live data or refresh
-  yet. `refresh` is kept in the IR but nothing reloads.
+- The preview page still parses streaming HTML with `HtmlDialect.parse`, so
+  while a template streams it shows empty values (and `<ow-data>` is
+  skipped); the samples appear with the tool result. Switching the page to
+  `Declarative.preview(html)` renders samples while streaming.
+- Live data refreshes on the desktop (widgetd), not in the chat preview: the
+  preview shows the first load.
+- The server and the companion app both write `instances.json` (atomic
+  read-modify-write, not locked); a write from one landing in the same
+  instant as the other's can lose that other change.
 - While an `update_widget` call streams, the preview only knows the new HTML,
   so it uses the `<ow-widget>` size (or `medium`) until the result arrives
   with the saved size.
