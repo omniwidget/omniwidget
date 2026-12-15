@@ -1,0 +1,20 @@
+{
+  "name": "@omniwidget/mcp",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "bin": {
+    "omniwidget-mcp": "./src/main.ts"
+  },
+  "scripts": {
+    "start": "bun src/main.ts"
+  },
+  "dependencies": {
+    "@effect/platform-bun": "4.2.1",
+    "@omniwidget/core": "workspace:*",
+    "@omniwidget/web": "workspace:*",
+    "html-to-image": "^1.11.13"
+  }
+}
