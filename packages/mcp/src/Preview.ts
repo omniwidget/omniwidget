@@ -13,17 +13,22 @@ export class PreviewBuildError extends Schema.TaggedError<PreviewBuildError>()("
   message: Schema.String
 }) {}
 
+/**
+ * Page chrome (status line, placeholder) follows the host's standard MCP Apps
+ * style variables when it sends them, with our own fallbacks. The widget keeps
+ * its own look: it should match what native surfaces draw.
+ */
 const PAGE_CSS = `
 html,body{margin:0;padding:0;background:transparent}
 #app{display:inline-block;padding:8px}
-#status{font:12px/1.4 system-ui,sans-serif;color:#6e6e73;margin-top:6px;max-width:${SIZES.wide.width}px;white-space:pre-wrap}
+#status{font:12px/1.4 var(--font-sans,system-ui,sans-serif);color:var(--color-text-secondary,#6e6e73);margin-top:6px;max-width:${SIZES.wide.width}px;white-space:pre-wrap}
 #status:empty{display:none}
-#status[data-kind=error]{color:#c4302b}
+#status[data-kind=error]{color:var(--color-text-danger,#c4302b)}
 .ow-placeholder{width:${SIZES.medium.width}px;height:${SIZES.medium.height}px;border-radius:22px;
   background:color-mix(in srgb,currentColor 8%,transparent);display:flex;align-items:center;justify-content:center;
-  font:13px system-ui,sans-serif;color:#6e6e73}
+  font:13px var(--font-sans,system-ui,sans-serif);color:var(--color-text-secondary,#6e6e73)}
 [data-theme=dark] .ow-widget{--fg:#f5f5f7;--bg:#2c2c2e}
-[data-theme=dark] #status{color:#a1a1a6}
+[data-theme=dark] #status{color:var(--color-text-secondary,#a1a1a6)}
 [data-ow-prompt],[data-ow-open]{cursor:pointer}
 `
 

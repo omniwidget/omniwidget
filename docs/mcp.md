@@ -101,8 +101,8 @@ the app side of MCP Apps (JSON-RPC 2.0 over `postMessage`, protocol
 `2026-01-26`):
 
 1. Sends `ui/initialize` (app info, `tools` and `inline` display mode
-   capabilities), applies the host context, then sends
-   `ui/notifications/initialized`.
+   capabilities), applies the host context, sends
+   `ui/notifications/initialized`, and only then starts reporting its size.
 2. On every `ui/notifications/tool-input-partial` it parses `arguments.html`
    as it is so far and re-renders. The parser accepts incomplete HTML, so
    the widget builds up while the agent streams the tool call. The page only
@@ -112,19 +112,31 @@ the app side of MCP Apps (JSON-RPC 2.0 over `postMessage`, protocol
 3. On `ui/notifications/tool-result` it renders the saved IR from
    `structuredContent.widget`. This is the final answer, and it's how
    `get_widget` and `update_widget` calls without HTML show something. A
-   failed call shows its error message under the preview.
-4. `ui/notifications/host-context-changed` (and the initial host context)
-   switch light/dark: widgets without their own colors follow the host
-   theme. Host CSS variables are copied onto the page.
-5. Clicks on widget actions: `data-prompt` → `ui/message` (sent as the user),
-   `data-href` / `<a href>` → `ui/open-link`. `data-run` can't run in a chat;
-   the page says so.
-6. A `ResizeObserver` sends `ui/notifications/size-changed` whenever the
+   failed call shows its error message under the preview;
+   `ui/notifications/tool-cancelled` shows its reason.
+4. Once the widget is complete (full `tool-input` or the result), it sends
+   `ui/update-model-context` with a few lines of text describing what's on
+   screen (title, size, the text, stats, list rows, badges and buttons;
+   `preview/summary.ts`), if the host declared `updateModelContext`.
+   Identical summaries aren't sent twice.
+5. Host context, initial and from `ui/notifications/host-context-changed`
+   (applied field by field, since updates are partial): `theme` switches
+   light/dark (widgets without their own colors follow it); `styles.variables`
+   are set on the page, and the status line and placeholder use
+   `--font-sans`, `--color-text-secondary` and `--color-text-danger`;
+   `styles.css.fonts` is injected once; `containerDimensions.width` /
+   `maxWidth` narrower than the widget scales it down to fit (never up).
+6. Clicks on widget actions: `data-prompt` → `ui/message` (sent as the user),
+   `data-href` / `<a href>` → `ui/open-link` (or a note with the URL when the
+   host didn't declare `openLinks`). A result with `isError: true` shows
+   "the host declined". `data-run` can't run in a chat; the page says so.
+7. A `ResizeObserver` sends `ui/notifications/size-changed` whenever the
    rendered size changes.
-7. App-side tool: the page answers `tools/list` and `tools/call` from the host
+8. App-side tool: the page answers `tools/list` and `tools/call` from the host
    with `screenshot_widget`, which returns the rendered widget as a PNG
    (`html-to-image`, bundled into the page) so an agent can look at what it
-   made. `ping` and `ui/resource-teardown` are answered too.
+   made. `ping` and `ui/resource-teardown` are answered too. Render errors go
+   to the host log (`notifications/message`) when it declared `logging`.
 
 ## Tests
 
@@ -133,14 +145,87 @@ MCP client (`McpTest`), including that results decode as `Ir.Widget` and that
 widgets survive a restart; checks that the preview resource has the right
 MIME type and protocol handlers; checks that the guide's samples parse to the
 nodes it claims and that it covers every element in this repo's dialect
-docs; and, when Google Chrome is installed, loads the preview in headless
-Chrome under a small fake host (`test/host-harness.ts`) to check the
-handshake, streaming, theming, actions, size reports and the screenshot.
+docs; and, when Google Chrome is installed, runs the preview under the
+official MCP Apps host code (`test/official-host.test.ts`, see
+[Conformance](#conformance)).
+
+## Conformance
+
+Tested against **`@modelcontextprotocol/ext-apps` 2.1.0** (spec version
+`2026-01-26`; the test fails if a different version is installed, so bumping
+it is deliberate). `test/official-host.test.ts` uses no hand-written protocol
+messages:
+
+- **MCP side:** the official client (`@modelcontextprotocol/client`) starts
+  `bun packages/mcp/src/main.ts` over stdio, finds the UI resource with
+  ext-apps' `getToolUiResourceUri`, reads it with `resources/read` and checks
+  it against `RESOURCE_MIME_TYPE`, then calls `create_widget` for a real
+  result.
+- **Browser side:** the official `AppBridge` and `PostMessageTransport`
+  (`@modelcontextprotocol/ext-apps/app-bridge`), wired as in the ext-apps
+  basic host (`examples/basic-host`), load the resource through the basic
+  host's double-iframe sandbox proxy (vendored as
+  `test/official-host/sandbox.ts`, since it isn't on npm) on a second origin,
+  served with the spec's restrictive default CSP (no `unsafe-eval`, no network,
+  `img-src 'self' data:`). Headless Chrome is driven over the DevTools
+  protocol (`test/cdp.ts`), so the test reads the View's DOM inside the
+  cross-origin frames.
+- **Checked:** handshake (app info, capabilities, initial theme and style
+  variables), a growing DOM over ten `tool-input-partial` chunks, `tool-input`,
+  the server's real `tool-result`, `ui/update-model-context`, theme changes via
+  `setHostContext`, scaling for a narrow `containerDimensions`, `ui/message`
+  and `ui/open-link` from real clicks, `size-changed` driving the host iframe's
+  height, `AppBridge.listTools` / `callTool("screenshot_widget")` returning a
+  PNG, `tool-cancelled`, an error result from the server, `teardownResource`,
+  and no console errors or CSP violations anywhere.
+
+The handshake, streaming, results, actions and screenshot already worked
+under the official host. Fixed while adding it: size reports went out before
+`ui/notifications/initialized`; `isError` results of `ui/message` /
+`ui/open-link` were ignored; `ui/open-link` was sent to hosts without
+`openLinks`; `tool-cancelled` reasons, `styles.css.fonts` and
+`containerDimensions` were ignored; no `ui/update-model-context`; no host
+logging.
+
+Not done (spec `2026-01-26` unless noted):
+
+- **Resource `_meta.ui`.** The resource content declares only
+  `prefersBorder: false`. That's correct for `csp` (the page loads nothing,
+  so the restrictive default applies) and `permissions` (none needed), and
+  `domain` isn't needed. The draft spec also lets servers put `_meta.ui` on
+  the `resources/list` entry so hosts can review it at connection time; we
+  don't. Remote `<img>` in widgets stays blocked under the default CSP;
+  allowing it would need `csp.resourceDomains` listing each image host.
+- **Client capability check.** Servers SHOULD only register UI tools when the
+  client advertises `extensions["io.modelcontextprotocol/ui"].mimeTypes`; we
+  always attach `_meta.ui.resourceUri` (hosts without MCP Apps ignore it, and
+  the text result stands on its own).
+- **Tool `visibility`.** Not set, so the default `["model", "app"]` applies;
+  there are no app-only tools.
+- **Display modes.** The page declares `inline` only and never sends
+  `ui/request-display-mode`; `fullscreen` and `pip` aren't offered (a widget
+  is a fixed small size). `displayMode`, `availableDisplayModes`, `locale`,
+  `timeZone`, `platform`, `deviceCapabilities` and `safeAreaInsets` from the
+  host context are ignored.
+- **Fixed `containerDimensions.height`.** The page reports its height and
+  doesn't fill a fixed-height container.
+- **Server tools from the View.** The page never calls `tools/call`,
+  `resources/read` or `sampling/createMessage` through the host, so it
+  doesn't need `serverTools` / `serverResources`; edits happen through the
+  agent's own tool calls.
+- **`ui/download-file`, `ui/notifications/request-teardown`, app
+  `tools/list_changed`.** Not used.
+- **Measured size.** The page reports the size of its content (the widget
+  plus 8 px padding), where the ext-apps `App` SDK reports the document's
+  max-content height and `window.innerWidth`. Both satisfy the spec; ours
+  lets hosts use the width as the frame's minimum width, as the basic host
+  does.
 
 ## Limits
 
 - Tested with Effect's in-memory client, over real stdio, and in headless
-  Chrome with a fake host, but not yet inside a shipping MCP Apps host.
+  Chrome under the official ext-apps host code, but not yet inside a
+  shipping MCP Apps host (Claude, ChatGPT, VS Code).
   Hosts differ in whether they stream `tool-input-partial` at all; without
   it the preview appears when the call completes.
 - Widgets are static: the server stores the HTML an agent wrote, not a
@@ -149,7 +234,7 @@ handshake, streaming, theming, actions, size reports and the screenshot.
 - While an `update_widget` call streams, the preview only knows the new HTML,
   so it uses the `<ow-widget>` size (or `medium`) until the result arrives
   with the saved size.
-- The preview page is about 200 KB (most of it Effect Schema, which the
+- The preview page is about 280 KB (most of it Effect Schema, which the
   dialect parser and IR need). It's built once per server start.
 - `screenshot_widget` draws through an SVG `foreignObject`. Remote images in
   a widget can't load under the default CSP, so they're missing from both the

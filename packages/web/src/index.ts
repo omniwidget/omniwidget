@@ -82,9 +82,11 @@ export const CSS = `
   font:15px/1.25 -apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif;overflow:hidden;display:flex;flex-direction:column;
   box-shadow:0 1px 0 rgba(255,255,255,.5) inset,0 8px 24px rgba(0,0,0,.12)}
 .ow-widget>*{flex:1;min-height:0}
+.ow-widget>.ow-row{flex:0 0 auto}
 .ow-widget *{box-sizing:border-box}
 .ow-stack{display:flex;gap:8px;min-width:0}
-.ow-col{flex-direction:column}.ow-row{flex-direction:row}
+.ow-col{flex-direction:column}.ow-row{flex-direction:row;align-items:center}
+.ow-col>*{max-width:100%}
 .ow-align-start{align-items:flex-start}.ow-align-center{align-items:center}.ow-align-end{align-items:flex-end}.ow-align-baseline{align-items:baseline}
 .ow-justify-between{justify-content:space-between}.ow-justify-end{justify-content:flex-end}
 .ow-text{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
