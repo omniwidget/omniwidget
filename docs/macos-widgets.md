@@ -171,3 +171,12 @@ installed as a login item.
 - The extension's live behaviour on the desktop (entity picker, Links) was
   verified only by building, signing, registration (`pluginkit`) and the
   ImageRenderer snapshots, not by placing a widget.
+
+## Not in the widget gallery?
+
+The gallery hides an extension when several copies of it are registered
+(Xcode build folders, old worktrees). `./build.sh install` unregisters its
+build output and registers `~/Applications/Omniwidget.app`; check with
+`pluginkit -m -v -i dev.omniwidget.app.widgets` (one entry, marked `+`).
+If the gallery still doesn't list Omniwidget, close it and run
+`killall chronod NotificationCenter` (both restart on their own).

@@ -15,5 +15,12 @@ if [ "${1:-}" = install ]; then
   mkdir -p "$HOME/Applications"
   rm -rf "$HOME/Applications/Omniwidget.app"
   ditto "$app" "$HOME/Applications/Omniwidget.app"
+  # Xcode registers the build output too; two copies of the widget extension
+  # with the same bundle id can keep ours out of the widget gallery.
+  lsregister=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+  pluginkit -r "$app/Contents/PlugIns/OmniwidgetWidgets.appex" 2>/dev/null || true
+  "$lsregister" -u "$app" 2>/dev/null || true
+  "$lsregister" -f -R -trusted "$HOME/Applications/Omniwidget.app"
+  pluginkit -e use -i dev.omniwidget.app.widgets 2>/dev/null || true
   echo "installed $HOME/Applications/Omniwidget.app"
 fi
