@@ -14,7 +14,7 @@
  * host's sandbox proxy) in `test/official-host.test.ts`.
  */
 import { Schema } from "effect"
-import { HtmlDialect, Ir } from "@omniwidget/core"
+import { Declarative, Ir } from "@omniwidget/core"
 import { render } from "@omniwidget/web"
 import { toPng } from "html-to-image"
 import { summarize } from "./summary.ts"
@@ -157,7 +157,8 @@ const renderArguments = (params: unknown, complete: boolean) => {
   const args = readArguments(params)?.arguments
   if (args === undefined || typeof args.html !== "string") return
   try {
-    const parsed = HtmlDialect.parse(args.html, "preview")
+    // Templates render with each <ow-data>'s sample while the agent streams; safe at every prefix.
+    const parsed = Declarative.preview(args.html, "preview")
     const size = readSize(args.size)
     const widget = new Ir.Widget({
       ...parsed,

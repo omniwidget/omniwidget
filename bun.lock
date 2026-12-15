@@ -73,6 +73,7 @@
       "dependencies": {
         "@effect/platform-bun": "4.2.1",
         "@omniwidget/core": "workspace:*",
+        "@omniwidget/daemon": "workspace:*",
         "@omniwidget/web": "workspace:*",
         "html-to-image": "^1.11.13",
       },

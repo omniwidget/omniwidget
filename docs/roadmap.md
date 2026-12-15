@@ -2,35 +2,56 @@
 
 ## Works today
 
-- IR with validation and JSON Schema (Effect Schema)
-- HTML dialect parser, streaming-tolerant
-- Fidelity lowering and raster targets
-- Adapter interfaces and registry service
-- Widget sources with settings, loaders and per-size views
-- Web renderer; SwiftUI renderer and `owrender` PNG export
-- Sunrise & Sunset widget, tested against reference values
-- This documentation and the site generated from it
+**Authoring**
+- IR with validation and JSON Schema (Effect Schema); HTML dialect, streaming-tolerant
+- Declarative data: `<ow-data>` (HTTP, shell, MCP tool calls) with a safe
+  template engine and user approval for shell and MCP sources
+- TypeScript widget sources with settings, loaders, per-size views and samples
+- Platform services chosen just in time (Bun, Node, browser) so one loader runs
+  in every host
+- Seven demo widgets: Sunrise & Sunset, weather, world clocks, countdown,
+  system, GitHub PRs, habits
+
+**Surfaces**
+- Chat: MCP server with live, streaming MCP Apps preview, tested against the
+  official ext-apps host code
+- Desktop: `widgetd` keeps every widget instance built; the companion app shows
+  them as floating native panels
+- macOS widgets: `Omniwidget.app` with a WidgetKit extension in the system
+  widget gallery
+- Raycast: generated extension with every widget as a native Raycast widget
+- Adaptive Cards in and out (Windows Widgets, PWA widgets, Teams, Outlook),
+  validated against the official schemas
+- Web and SwiftUI renderers, PNG export, gallery, this site
+
+## Not verified yet
+
+- A WidgetKit widget placed on a real desktop (the extension registers and its
+  views render; placing one is a manual step)
+- The extension loaded in a running Raycast
+- The preview inside Claude Desktop or claude.ai (tested only with the official
+  host code in a browser)
+- Adaptive Cards in a real Windows Widgets board, Teams or Outlook
 
 ## Next
 
-1. **MCP server** — `create_widget`, `update_widget`, `preview_widget` tools,
-   with an MCP Apps preview that renders as the agent streams the HTML, and a
-   `screenshot_widget` tool on the preview so agents can check their own work.
-2. **Raycast output adapter** — generate an extension whose widgets map IR
-   templates onto Raycast's `Widget` API.
-3. **Companion app** (SwiftUI) — floating panels in a free grid, native and web
-   tiles side by side, snapshots for raster nodes, settings rendered from the
-   Schema, CoreLocation.
-4. **WidgetKit extension** — one generic, configurable widget that shows any
-   omniwidget widget from data the companion app writes to an App Group.
-5. **Adaptive Cards** in and out.
+1. **Per-family layouts for WidgetKit** — build each instance in every size so
+   a small widget placed large isn't stretched.
+2. **Raster snapshots** — render `Html` nodes in an offscreen web view and send
+   images to surfaces that can't draw them.
+3. **Widget-local state** — paging, tabs and toggles without scripts.
+4. **Settings UI** — render each widget's settings Schema as controls in the
+   companion app, plus approvals and pending requests.
+5. **Remote MCP servers with OAuth** as data sources, so cloud connectors become
+   widgets.
+6. **A2UI** input adapter.
+7. **Distribution** — public repository, signed and notarized app, Homebrew.
 
 ## Open questions
 
-- **Widget-local state** (paging, tabs, toggles) without scripts: a small
-  declarative state model in the IR, or actions that re-run `view` with
-  arguments?
-- **Images on native surfaces**: download and cache in the host, or require
-  data URIs?
-- **Dark mode**: per-widget dark `appearance`, or derive it?
-- **Sandboxing `Run` actions**: allow-lists per widget, confirmation every time?
+- Should `get_widget` hand an agent data that came from approved shell or MCP
+  sources?
+- Locks or a single writer for `instances.json`, which the MCP server and the
+  companion app both edit.
+- Per-widget locale and time zone for formatters.
+- Dark appearance: per-widget, or derived?

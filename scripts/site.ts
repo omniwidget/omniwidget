@@ -13,6 +13,7 @@ const dist = `${root}/site/dist`
 const docs = [
   { id: "architecture", label: "Architecture" },
   { id: "html-dialect", label: "HTML dialect" },
+  { id: "data-sources", label: "Data sources" },
   { id: "ir", label: "IR reference" },
   { id: "writing-a-widget", label: "Writing a widget" },
   { id: "renderers", label: "Renderers" },
@@ -20,6 +21,7 @@ const docs = [
   { id: "mcp", label: "MCP server" },
   { id: "raycast", label: "Raycast" },
   { id: "companion", label: "Companion app" },
+  { id: "macos-widgets", label: "macOS widgets" },
   { id: "adaptive-cards", label: "Adaptive Cards" },
   { id: "adapters", label: "Adapters & protocols" },
   { id: "dogfood-sunrise-sunset", label: "Dogfood log" },
@@ -129,7 +131,7 @@ footer p{margin:0 0 6px;max-width:70ch}
   <div class="stars"></div>
   <div class="wrap">
     <h1>omniwidget</h1>
-    <p class="lead">Write a widget once as semantic HTML. Show it natively in SwiftUI, Raycast, Windows and agent chats. This one is running live in your browser: pick a city.</p>
+    <p class="lead">Write a widget once as semantic HTML, or ask Claude for one. It renders live in chat, then lands on your desktop as a native widget: macOS widgets, Raycast, Windows. This one is running live in your browser: pick a city.</p>
     <div class="chips" id="places" role="group" aria-label="City"></div>
     <div class="stage">
       <div class="slot" id="w-large"></div>

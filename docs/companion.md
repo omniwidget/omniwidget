@@ -184,15 +184,9 @@ approves nothing; the CLI); and the MCP client against a fake stdio server.
 The app (`apps/companion`) depends on `apps/swift-render` as a local package
 and reuses `WidgetDocument` and `WidgetView` unchanged.
 
-## WidgetKit (later)
+## WidgetKit
 
-A WidgetKit extension needs an Xcode project and signing, so it isn't built
-here, but the data dir is already the right shape for one: point
-`OMNIWIDGET_DATA_DIR` at an App Group container
-(`~/Library/Group Containers/<team>.omniwidget/`) shared by the companion app
-and the extension. The extension's `TimelineProvider` reads
-`instances/<id>.json`, decodes `WidgetDocument` and renders `WidgetView` (the
-same view the app uses); the app, which already watches those files, calls
-`WidgetCenter.shared.reloadTimelines(ofKind:)` after a write, and each widget's
-`refresh` becomes the timeline's reload policy. Web tiles would have to be
-lowered to `Raster` snapshots first, since WidgetKit can't host a web view.
+The companion app is also the host of omniwidget's real macOS widgets: the
+Xcode build in `apps/macos` embeds a WidgetKit extension, and the app mirrors
+this data dir into the App Group container the extension reads. See
+[macOS widgets](macos-widgets.md).

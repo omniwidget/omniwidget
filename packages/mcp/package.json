@@ -15,6 +15,7 @@
     "@effect/platform-bun": "4.2.1",
     "@omniwidget/core": "workspace:*",
     "@omniwidget/web": "workspace:*",
-    "html-to-image": "^1.11.13"
+    "html-to-image": "^1.11.13",
+    "@omniwidget/daemon": "workspace:*"
   }
 }

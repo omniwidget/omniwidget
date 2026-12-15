@@ -85,7 +85,7 @@ const toSnapshot = lowered ? Fidelity.rasterTargets(lowered) : []
 
 `rasterTargets` lists the nodes a host must snapshot (render with the web
 adapter in an offscreen web view, capture a PNG) before handing the widget to a
-surface that can't draw them. Snapshotting in the companion app is planned.
+surface that can't draw them. Snapshotting in the companion app is not built yet: today native hosts show a placeholder for `Html` nodes.
 
 ## Adding a renderer
 

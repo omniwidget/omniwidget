@@ -8,8 +8,8 @@ adapter around it.
 
 ```
                ┌─────────────── input adapters ───────────────┐
- widget source │ HTML dialect · MCP Apps* · A2UI* · Adaptive   │
- agent output  │ Cards* · Übersicht* · Raycast import*         │
+ widget source │ HTML dialect · MCP Apps · Adaptive Cards ·    │
+ agent output  │ A2UI* · Übersicht* · Raycast import*          │
                └──────────────────────┬───────────────────────┘
                                       ▼
                          IR  (packages/core/src/Ir.ts)
@@ -17,10 +17,10 @@ adapter around it.
                            Fidelity.lower(caps)
                                       ▼
                ┌─────────────── output adapters ──────────────┐
-               │ web · SwiftUI · Raycast* · WidgetKit* ·       │
-               │ Adaptive Cards* · menu bar* · Glance*         │
+               │ web · SwiftUI · Raycast · WidgetKit ·         │
+               │ Adaptive Cards · menu bar* · Glance*          │
                └──────────────────────────────────────────────┘
-       data providers (shell · HTTP · MCP tool call*) feed `load`
+       data providers (shell · HTTP · MCP tool call) feed `load`
                                                      * = planned
 ```
 

@@ -17,37 +17,39 @@ a snapshot image instead. Nothing is lost; it only degrades.
 
 ```
 widget source ──► HTML dialect ──► IR ──► web (HTML/CSS)      chat previews, docs
- (settings,        (semantic        │  ├► SwiftUI            companion app, WidgetKit
-  load, view)       HTML)           │  ├► Raycast            launcher widgets      (planned)
-                                    │  └► Adaptive Cards     Windows, Teams, PWAs  (planned)
-                                    └── Fidelity.lower: what a surface can't draw becomes a snapshot
+ (HTML + <ow-data>,  (semantic       │  ├► SwiftUI            companion app, macOS widgets
+  or TypeScript)      HTML)          │  ├► Raycast            launcher widgets
+                                     │  └► Adaptive Cards     Windows, Teams, PWAs
+                                     └── Fidelity.lower: what a surface can't draw degrades
 ```
 
-> Status: early. The core, the HTML dialect, the web and SwiftUI renderers and
-> the first dogfood widget (Sunrise & Sunset) work and are tested. The MCP
-> server, Raycast, WidgetKit and Adaptive Cards adapters are next. See
-> [docs/roadmap.md](docs/roadmap.md).
+Ask Claude for a widget in chat (through the MCP server) and it renders live in
+the conversation while Claude writes it, then lands on your desktop as a native
+widget that keeps itself up to date from HTTP, shell commands or any MCP server
+you've approved.
+
+> Status: early but end to end. See [docs/roadmap.md](docs/roadmap.md) for what
+> works, what hasn't been verified in real hosts yet, and what's next.
 
 omniwidget is an independent project. It is not affiliated with or endorsed by
 Anthropic, Raycast, Apple, Microsoft or Google.
 
 ## Quick start
 
-Requirements: [Bun](https://bun.sh) 1.4+, and for native rendering macOS 14+
-with Swift 6 (Xcode or the command line tools).
+Requirements: [Bun](https://bun.sh) 1.4+; for native rendering, macOS 14+ with
+Xcode or Swift 6.
 
 ```sh
 bun install
-bun test                                   # core + widget tests
-bun run typecheck
+bun test && bun run typecheck
 
-# native renderer (once)
-(cd apps/swift-render && swift build -c release)
+bun run render out --sample      # every widget, every size: out/gallery.html + SwiftUI PNGs
+bun run daemon                   # widgetd: keeps widget instances built
+bun run mcp                      # MCP server for Claude (see docs/mcp.md to register it)
 
-# build the Sunrise & Sunset widget in every size through both renderers
-bun scripts/render.ts out
-open out/sun.html                          # web adapter
-open out/sun-large-swiftui.png             # SwiftUI adapter
+(cd apps/companion && swift build -c release) && apps/companion/.build/release/omniwidget-companion
+(cd apps/macos && ./build.sh install)          # Omniwidget.app + macOS widgets (docs/macos-widgets.md)
+bun packages/raycast/src/generate.ts ~/omniwidget-raycast   # Raycast extension (docs/raycast.md)
 ```
 
 ## A widget in 20 lines
@@ -80,25 +82,38 @@ output adapter.
 
 | Guide | What it covers |
 |---|---|
-| [Architecture](docs/architecture.md) | The four adapter axes, the IR, fidelity levels, data flow |
+| [Architecture](docs/architecture.md) | The adapter axes, the IR, fidelity levels, data flow |
 | [HTML dialect](docs/html-dialect.md) | Every element and attribute agents can write, and what it becomes |
-| [IR reference](docs/ir.md) | Every node, field and constraint, with JSON examples |
-| [Writing a widget](docs/writing-a-widget.md) | Settings, loaders, per-size views, testing — using the sun widget |
-| [Renderers](docs/renderers.md) | The web and SwiftUI adapters, sizes, theming, rasterizing |
-| [Adapters & protocols](docs/adapters.md) | Which formats and surfaces we support or plan to, and why |
-| [Dogfood log: Sunrise & Sunset](docs/dogfood-sunrise-sunset.md) | Building a real widget with omniwidget: what broke, what we added |
-| [Roadmap](docs/roadmap.md) | What works today, what's next, open questions |
+| [Data sources](docs/data-sources.md) | `<ow-data>`, templates, approvals and the threat model |
+| [IR reference](docs/ir.md) | Every node, field and constraint |
+| [Writing a widget](docs/writing-a-widget.md) | TypeScript widget sources: settings, loaders, per-size views, tests |
+| [Widget catalog](docs/widgets.md) | The seven widgets that ship |
+| [Renderers](docs/renderers.md) | Web and SwiftUI, shared layout rules, rasterizing |
+| [MCP server](docs/mcp.md) | Tools, live preview, registering with Claude, conformance |
+| [Companion app](docs/companion.md) | widgetd and the floating-panel app |
+| [macOS widgets](docs/macos-widgets.md) | Omniwidget.app and its WidgetKit extension |
+| [Raycast](docs/raycast.md) | Mapping onto Raycast's widget templates, the generator |
+| [Adaptive Cards](docs/adaptive-cards.md) | Both directions; Windows widgets, PWA widgets, Teams |
+| [Adapters & protocols](docs/adapters.md) | Every format and surface, supported or planned |
+| [Dogfood log](docs/dogfood-sunrise-sunset.md) | Building the first widget: what broke, what we added |
+| [Roadmap](docs/roadmap.md) | What works, what's unverified, what's next |
 
 ## Repository layout
 
 ```
-packages/core        IR (Effect Schema), HTML dialect, fidelity, adapters, widget sources
-packages/web         web output adapter: IR → HTML/CSS
-apps/swift-render    SwiftUI output adapter (library) + owrender CLI (IR JSON → PNG)
-widgets/sun          Sunrise & Sunset, the first dogfood widget
-scripts/render.ts    builds a widget in every size through every renderer
-scripts/site.ts      builds the documentation site from docs/ (and runs widgets live in it)
-docs/                the documentation (the site is generated from it)
+packages/core            IR, HTML dialect, templates and data sources, platform, widget sources
+packages/web             web output adapter
+packages/mcp             MCP server + MCP Apps live preview
+packages/daemon          widgetd: builds instances, runs data sources, approvals
+packages/raycast         Raycast mapping + extension generator
+packages/adaptive-cards  Adaptive Cards in and out
+packages/widgets         registry of the widgets that ship
+widgets/*                the widgets (sun, weather, world-clocks, countdown, system, github-prs, habits)
+apps/swift-render        SwiftUI renderer (OmniWidgetUI) + owrender CLI
+apps/companion           floating-panel companion app
+apps/macos               Omniwidget.app + WidgetKit extension (XcodeGen)
+scripts/                 render.ts (gallery), site.ts (this documentation site)
+docs/                    the documentation (the site is generated from it)
 ```
 
 ## Built with
