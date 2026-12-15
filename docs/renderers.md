@@ -16,7 +16,7 @@ about widgets, HTML or data sources.
 
 `render(widget)` returns an HTML fragment; put `CSS` on the page once.
 `WebOutput` wraps it as an `OutputAdapter<string>` that can draw every node
-kind, including `Html`.
+kind, including `Html` and `Vector`.
 
 - Theming uses two CSS variables per widget, `--bg` and `--fg`, set from
   `appearance`. Muted text, tracks and low spans are mixed from `--fg` with
@@ -34,8 +34,8 @@ A Swift package with two products:
   `WidgetView`, which draws it with native SwiftUI: `HStack`/`VStack` with
   first-text-baseline alignment and spacers for `justify: between`, system
   fonts with monospaced digits, shapes for gauges (a capsule bar, or a ring
-  with the percentage inside), `Path` for charts and a custom `RangeView` for
-  ranges. (`ProgressView` isn't used: `ImageRenderer` doesn't draw it.) The same views will back the companion app
+  with the percentage inside), Swift Charts for charts, a `Canvas` for
+  vector graphics and a custom `RangeView` for ranges. (`ProgressView` isn't used: `ImageRenderer` doesn't draw it.) The same views will back the companion app
   and a WidgetKit extension.
 - **owrender** — a command-line tool: `owrender widget.json out.png [scale] [state-json]`.
   It renders with `ImageRenderer`, so the PNG is exactly what SwiftUI draws.
@@ -66,8 +66,11 @@ Both renderers follow the same rules, so one source looks the same on each:
 - Text never wraps: it truncates with an ellipsis, list cells included. Text
   in a column is never wider than the column, so it truncates instead of
   running into its neighbour (e.g. an end-aligned column next to a time).
-- A **line chart** is scaled between its lowest and highest point; a **bar
-  chart** stands on zero.
+- A **line or area chart** is scaled between its lowest and highest point; a
+  **bar chart** stands on zero. Both renderers use the geometry in
+  [Charts](ir.md#charts), so a zero-value bar is a thin sliver on both.
+- A **vector** with a width and height has that size and keeps it in rows;
+  without one it fills the width it gets, keeping its aspect ratio.
 - A **ring gauge** is 44 pt with its percentage inside and its label below.
 
 `bun run render` (`scripts/render.ts`) draws every registered widget in every
@@ -75,6 +78,36 @@ size through both renderers — `gallery.html` plus a PNG per widget and size �
 so a layout change can be checked across all of them at once.
 `bun test packages/web` measures the row cases above in headless Chrome
 (skipped when Chrome isn't installed).
+
+## Charts and vector graphics
+
+Both are drawn natively, so they need no snapshot.
+
+**Charts.** SwiftUI draws them with Swift Charts (`Chart.swift`): `LineMark`,
+`AreaMark` and `RectangleMark` (bars, so they can stand on an explicit
+baseline), `RuleMark` for gridlines and the threshold, with fixed scales and
+hidden axes so the marks land exactly where the web puts them; the legend, x
+labels, y values and threshold label are plain SwiftUI around the chart. The
+web draws the same marks in a `100 × 30` SVG and lays the labels out with
+CSS. Line gaps (`null`) are separate `series` runs in Swift Charts and
+separate polylines on the web.
+
+**Vectors.** The IR's `Vector` is already resolved (see [Vector](ir.md#vector)),
+so drawing it is small: SwiftUI (`Vector.swift`) builds a `Path` per item from
+the normalized `M/L/Q/C/Z` data and fills and strokes it in a `Canvas`
+(gradients as `GraphicsContext` shadings in viewBox units, text as resolved
+`Text` placed by its anchor and baseline), scaled to fit and centred, with the
+label as the accessibility label. It builds for macOS and iOS and works in
+`ImageRenderer` and WidgetKit. The web writes a fresh `<svg>` from the IR:
+numbers, escaped text and colours only, gradient ids unique on the page,
+tones as `var(--fg)`, `var(--bg)`, `color-mix(…)` or the tone colours.
+
+| Surface | Vector | Chart (series, area, labels, axis, threshold) |
+|---|---|---|
+| Web | native `<svg>` written from the IR | native SVG + CSS, everything |
+| SwiftUI (owrender, companion, macOS and iOS widgets) | native `Canvas` | Swift Charts, everything |
+| Raycast | dropped, reported in `losses` with its label | one line chart per series; bar/area drawn as lines; labels, axis and threshold dropped (reported) |
+| Adaptive Cards | lowered to `Raster`: the host's snapshot if it has one, else the label as text, else nothing | bars of the primary series; with `teams`, `Chart.Line` with every series and the x labels |
 
 ## Widget-local state
 
@@ -175,7 +208,10 @@ const toSnapshot = lowered ? Fidelity.rasterTargets(lowered) : []
 adapter in an offscreen web view, capture a PNG) before handing the widget to a
 surface that can't draw them.
 
-Snapshots are a last resort for content with no native equivalent. The
+Snapshots are a last resort for content with no native equivalent. Drawings
+should be [vector graphics](html-dialect.md#vector-graphics) and charts
+`data-chart`; both are native everywhere that can draw them, and the MCP
+server warns about anything still kept as `Html`. The
 convention between widgetd, the companion app and the SwiftUI renderer:
 
 - **Targets**: every `Html` node, and every `Raster` node (snapshotting its

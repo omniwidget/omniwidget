@@ -25,7 +25,8 @@ const lines = (n: Ir.Node): Array<string> => {
     case "Chart": {
       const values = n.points.filter((p): p is number => p !== null)
       const range = values.length ? `, ${Math.min(...values)}–${Math.max(...values)}` : ""
-      return [`${n.label ?? "Chart"} (${n.kind} chart, ${n.points.length} points${range})`]
+      const more = n.series?.length ? `, ${n.series.length + 1} series` : ""
+      return [`${n.label ?? "Chart"} (${n.kind} chart, ${n.points.length} points${range}${more})`]
     }
     case "List":
       return n.items.map((i) => ["-", i.title, i.subtitle, i.accessory].filter(Boolean).join(" "))
@@ -39,6 +40,8 @@ const lines = (n: Ir.Node): Array<string> => {
       return n.labels?.length ? [n.labels.map((l) => l.text).join(" … ")] : []
     case "Html":
       return ["[custom HTML]"]
+    case "Vector":
+      return n.label ? [`[picture: ${n.label}]`] : []
     case "Raster":
       return lines(n.of)
   }

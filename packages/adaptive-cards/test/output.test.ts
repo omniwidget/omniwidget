@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { Effect } from "effect"
-import { Adapters, type Ir, Source } from "@omniwidget/core"
+import { Adapters, Ir, Source } from "@omniwidget/core"
 import { SunWidget } from "@omniwidget/widget-sun"
 import * as ACData from "adaptivecards-templating"
 import { AdaptiveCardsOutput, capabilities, makeOutput, sourceTemplate, toCard, widgetTemplate } from "../src/index.ts"
@@ -186,5 +186,27 @@ describe("template + data (Adaptive Cards Templating)", () => {
       expect(r.template).toEqual(results[0]!.template)
       expect(r.data).not.toEqual(results[0]!.data)
     }
+  })
+})
+
+describe("vectors and richer charts", () => {
+  const w = (root: Ir.Node) => new Ir.Widget({ id: "v", title: "V", size: "medium", root })
+
+  test("a vector is lowered: snapshot if the host has one, else its label as text", async () => {
+    const icon: Ir.Node = { _tag: "Vector", viewBox: [0, 0, 24, 24], label: "Sunny", items: [] }
+    expect(capabilities().nodes.has("Vector")).toBe(false)
+    const plain = toCard(w(icon))
+    expect(JSON.stringify(plain.body)).toContain(`"text":"Sunny"`)
+    const snap = toCard(w(icon), { snapshot: () => "data:image/png;base64,AAAA" })
+    expect(elements(snap.body).some((e) => e.type === "Image" && e.altText === "Sunny")).toBe(true)
+    expect(await validate(plain, "1.5")).toEqual([])
+  })
+
+  test("Teams line charts carry every series and the x labels", async () => {
+    const chart: Ir.Node = { _tag: "Chart", kind: "area", label: "Visitors", name: "Now", points: [1, 2], series: [{ name: "Before", points: [2, null] }], xLabels: ["M", "T"] }
+    const card = toCard(w(chart), { teams: true })
+    const line = elements(card.body).find((e) => e.type === "Chart.Line") as unknown as { data: Array<{ legend: string; values: Array<{ x: unknown; y: unknown }> }> }
+    expect(line.data.map((d) => d.legend)).toEqual(["Now", "Before"])
+    expect(line.data[1]!.values).toEqual([{ x: "M", y: 2 }])
   })
 })

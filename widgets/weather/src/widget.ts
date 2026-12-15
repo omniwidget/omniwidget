@@ -149,6 +149,7 @@ export const condition = (code: number): { readonly label: string; readonly kind
   return { label: "Unknown", kind: "cloudy" }
 }
 
+/** Emoji for list rows, where only text fits. */
 const symbol = (kind: Kind, isDay: boolean) => {
   switch (kind) {
     case "clear":
@@ -168,6 +169,40 @@ const symbol = (kind: Kind, isDay: boolean) => {
     case "storm":
       return "⛈️"
   }
+}
+
+// Condition icons as vector graphics (drawn natively everywhere that can, see
+// docs/html-dialect.md, "Vector graphics"). 24 × 24; the cloud is the widget's
+// foreground colour, so it works on every sky palette.
+const SUN = `<circle cx="12" cy="12" r="4.5" fill="#FFC93C"/><g stroke="#FFC93C" stroke-width="2" stroke-linecap="round"><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></g>`
+const MOON = `<path d="M19.5 14.6A8 8 0 0 1 9.4 4.5a8 8 0 1 0 10.1 10.1z" fill="#F4E7B5"/>`
+const cloud = (dy: number) =>
+  `<path transform="translate(0 ${dy})" d="M7.5 19h10a4.25 4.25 0 0 0 .6-8.46A6 6 0 0 0 6.6 9.7 4.7 4.7 0 0 0 7.5 19z" fill="currentColor"/>`
+const SMALL_SUN = `<g transform="translate(-2.5 -3) scale(.62)">${SUN}</g>`
+const SMALL_MOON = `<g transform="translate(-1 -2) scale(.6)">${MOON}</g>`
+
+export const icon = (kind: Kind, isDay: boolean, size: number, label: string): string => {
+  const body = (() => {
+    switch (kind) {
+      case "clear":
+        return isDay ? SUN : MOON
+      case "partly":
+        return `${isDay ? SMALL_SUN : SMALL_MOON}${cloud(1)}`
+      case "cloudy":
+        return cloud(0)
+      case "fog":
+        return `${cloud(-3)}<path d="M4 19.5h16M6 22.5h12" stroke="currentColor" stroke-opacity=".7" stroke-width="1.6" stroke-linecap="round"/>`
+      case "drizzle":
+        return `${cloud(-3)}<path d="M9 19v1.5M15 19v1.5M12 21v1.5" stroke="#8EC5FF" stroke-width="1.8" stroke-linecap="round"/>`
+      case "rain":
+        return `${cloud(-3)}<path d="M8.5 18.5l-1 3M12.5 18.5l-1 3M16.5 18.5l-1 3" stroke="#8EC5FF" stroke-width="1.8" stroke-linecap="round"/>`
+      case "snow":
+        return `${cloud(-3)}<g fill="currentColor"><circle cx="8.5" cy="20" r="1.1"/><circle cx="12" cy="22" r="1.1"/><circle cx="15.5" cy="20" r="1.1"/></g>`
+      case "storm":
+        return `${cloud(-3)}<path d="M12.8 15.5l-3 4.3h2.6l-1.2 3.7 3.9-5.1h-2.7l1.4-2.9z" fill="#FFC93C"/>`
+    }
+  })()
+  return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" aria-label="${esc(label)}">${body}</svg>`
 }
 
 /** Background and text colors that follow the sky. */
@@ -192,23 +227,25 @@ export const view = (d: WeatherData, size: Ir.Size): string => {
   const { background, foreground } = palette(d)
   const open = `<ow-widget title="Weather" background="${background}" foreground="${foreground}">`
   const c = condition(d.current.code)
-  const sym = symbol(c.kind, d.current.isDay)
+  const art = (size: number) => icon(c.kind, d.current.isDay, size, c.label)
   const place = esc(d.place)
   const hiLo = `H:${deg(d.today.high)} L:${deg(d.today.low)}`
   const next = (n: number) => d.hourly.slice(0, n)
   const range = (hs: ReadonlyArray<Hour>) =>
     hs.length ? `${deg(Math.min(...hs.map((h) => h.temp)))} – ${deg(Math.max(...hs.map((h) => h.temp)))}` : ""
-  const tempChart = (n: number) =>
-    `<figure data-chart="line" data-points="${next(n).map((h) => h.temp.toFixed(1)).join(",")}" aria-label="Next ${n} hours · ${range(next(n))}"></figure>`
+  /** Hour labels every 6 hours. */
+  const hours = (n: number) => next(n).map((h, i) => (i % 6 === 0 ? hourLabel(h.at, d.timeZone) : "")).join(",")
+  const tempChart = (n: number, labels = false) =>
+    `<figure data-chart="area" data-points="${next(n).map((h) => h.temp.toFixed(1)).join(",")}"${labels ? ` data-labels="${hours(n)}"` : ""} aria-label="Next ${n} hours · ${range(next(n))}"></figure>`
   const top = `<div data-direction="horizontal" data-justify="between" data-align="start">
       <div data-gap="0"><p data-tone="muted">${place}</p><span data-style="display">${deg(d.current.temp)}</span></div>
-      <div data-gap="2" data-align="end"><strong>${sym} ${c.label}</strong><p data-tone="muted">${hiLo}</p><p data-tone="muted">Rain ${rainSoon(d)}%</p></div>
+      <div data-gap="2" data-align="end"><div data-direction="horizontal" data-gap="5">${art(20)}<strong>${c.label}</strong></div><p data-tone="muted">${hiLo}</p><p data-tone="muted">Rain ${rainSoon(d)}%</p></div>
     </div>`
   switch (size) {
     case "small":
       return `${open}<div data-justify="between">
         <div data-gap="0"><p>${place}</p><span data-style="display">${deg(d.current.temp)}</span></div>
-        <div data-gap="0"><p>${sym} ${c.label}</p><p data-tone="muted">${hiLo}</p></div>
+        <div data-gap="0"><div data-direction="horizontal" data-gap="5">${art(18)}<p>${c.label}</p></div><p data-tone="muted">${hiLo}</p></div>
       </div></ow-widget>`
     case "medium":
     case "wide":
@@ -220,8 +257,8 @@ export const view = (d: WeatherData, size: Ir.Size): string => {
         <ow-state name="chart" options="temp,rain" value="temp"></ow-state>
         <div data-gap="6">
           <div data-direction="horizontal" data-gap="6"><button data-set="chart=temp">Temperature</button><button data-set="chart=rain">Rain</button></div>
-          <div data-show-if="chart == 'temp'">${tempChart(24)}</div>
-          <figure data-show-if="chart == 'rain'" data-chart="bar" data-points="${next(24).map((h) => Math.round(h.precip)).join(",")}" aria-label="Chance of rain · up to ${Math.round(Math.max(0, ...next(24).map((h) => h.precip)))}%"></figure>
+          <div data-show-if="chart == 'temp'">${tempChart(24, true)}</div>
+          <figure data-show-if="chart == 'rain'" data-chart="bar" data-points="${next(24).map((h) => Math.round(h.precip)).join(",")}" data-labels="${hours(24)}" aria-label="Chance of rain · up to ${Math.round(Math.max(0, ...next(24).map((h) => h.precip)))}%"></figure>
         </div>
         <ul>${d.hourly.filter((_, i) => i > 0 && i % 3 === 0).slice(0, 3).map((h) => {
           const hc = condition(h.code)

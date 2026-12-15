@@ -56,15 +56,28 @@ test("decodes the response shape and rejects a broken one", () => {
   expect(() => decode(JSON.stringify({ ...forecast, current: { time: "soon" } }))).toThrow()
 })
 
-test("every size renders to a valid widget; medium and large chart the temperature", () => {
+test("every size renders to a valid widget with a vector condition icon; medium and large chart the temperature", () => {
   for (const size of WeatherWidget.sizes) {
     const w = Source.render(WeatherWidget, WeatherWidget.sample!, size)
     expect(() => Schema.decodeUnknownSync(Ir.Widget)(Schema.encodeSync(Ir.Widget)(w))).not.toThrow()
     const json = JSON.stringify(w.root)
-    if (size !== "small") expect(json).toContain(`"kind":"line"`)
+    expect(json).toContain(`"_tag":"Vector"`)
+    expect(json).not.toContain(`"_tag":"Html"`)
+    if (size !== "small") expect(json).toContain(`"kind":"area"`)
     if (size === "large") expect(json).toContain(`"kind":"bar"`)
   }
   expect(Source.render(WeatherWidget, { ...WeatherWidget.sample!, place: "<x>" }, "small").root).toBeDefined()
+})
+
+test("every condition icon is a native vector, day and night", () => {
+  for (const code of [0, 2, 3, 45, 51, 61, 71, 95]) {
+    for (const isDay of [true, false]) {
+      const s = WeatherWidget.sample!
+      const json = JSON.stringify(Source.render(WeatherWidget, { ...s, current: { ...s.current, code, isDay } }, "small").root)
+      expect(json).toContain(`"_tag":"Vector"`)
+      expect(json).toContain(`"label":"${condition(code).label}"`)
+    }
+  }
 })
 
 test("invalid settings are rejected", async () => {
