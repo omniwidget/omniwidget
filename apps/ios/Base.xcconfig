@@ -1,0 +1,22 @@
+// Shared build settings for Omniwidget (iOS) and OmniwidgetWidgets.appex.
+// Machine-specific values (your Team ID, bundle id) go in Local.xcconfig,
+// which is gitignored: copy Local.xcconfig.example. The simulator needs none.
+
+OMNIWIDGET_BUNDLE_ID = dev.omniwidget.ios
+OMNIWIDGET_WIDGETS_BUNDLE_ID = $(OMNIWIDGET_BUNDLE_ID).widgets
+
+// iOS App Groups are "group.<reverse-dns>" and, on a device, must be
+// registered for your team (Xcode does it with automatic signing).
+OMNIWIDGET_APP_GROUP = group.$(OMNIWIDGET_BUNDLE_ID)
+
+// Simulator builds are signed to run locally; device builds need a team.
+DEVELOPMENT_TEAM =
+CODE_SIGN_STYLE = Automatic
+CODE_SIGN_IDENTITY[sdk=iphonesimulator*] = -
+
+IPHONEOS_DEPLOYMENT_TARGET = 18.0
+SWIFT_VERSION = 5.0
+MARKETING_VERSION = 0.1.0
+CURRENT_PROJECT_VERSION = 1
+
+#include? "Local.xcconfig"

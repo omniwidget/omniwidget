@@ -1,0 +1,63 @@
+# XcodeGen spec for Omniwidget for iOS: the app + its WidgetKit extension.
+#   cd apps/ios && ./build.sh          (bundles the JSC engine, generates, builds for the simulator)
+# The generated Omniwidget.xcodeproj, build/ and Local.xcconfig are gitignored.
+name: OmniwidgetIOS
+options:
+  bundleIdPrefix: dev.omniwidget
+  deploymentTarget:
+    iOS: "18.0"
+  createIntermediateGroups: true
+configFiles:
+  Debug: Base.xcconfig
+  Release: Base.xcconfig
+packages:
+  swift-render:
+    path: ../swift-render
+targets:
+  Omniwidget:
+    type: application
+    platform: iOS
+    sources:
+      - path: App
+      - path: Shared
+      # The declarative engine (packages/core/src/jsc/engine.ts) bundled by
+      # engine/build.ts; build.sh makes it before xcodebuild.
+      - path: build/omniwidget-engine.js
+        buildPhase: resources
+    dependencies:
+      - package: swift-render
+        product: OmniWidgetUI
+      - target: OmniwidgetWidgets
+        embed: true
+        codeSign: true
+    settings:
+      base:
+        PRODUCT_NAME: Omniwidget
+        PRODUCT_BUNDLE_IDENTIFIER: $(OMNIWIDGET_BUNDLE_ID)
+        INFOPLIST_FILE: App/Info.plist
+        CODE_SIGN_ENTITLEMENTS: App/Omniwidget.entitlements
+        GENERATE_INFOPLIST_FILE: NO
+        TARGETED_DEVICE_FAMILY: "1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: ""
+  OmniwidgetWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Widgets
+      - path: Shared
+      - path: build/omniwidget-engine.js
+        buildPhase: resources
+    dependencies:
+      - package: swift-render
+        product: OmniWidgetUI
+      - sdk: WidgetKit.framework
+      - sdk: SwiftUI.framework
+    settings:
+      base:
+        PRODUCT_NAME: OmniwidgetWidgets
+        PRODUCT_BUNDLE_IDENTIFIER: $(OMNIWIDGET_WIDGETS_BUNDLE_ID)
+        INFOPLIST_FILE: Widgets/Info.plist
+        CODE_SIGN_ENTITLEMENTS: Widgets/OmniwidgetWidgets.entitlements
+        GENERATE_INFOPLIST_FILE: NO
+        TARGETED_DEVICE_FAMILY: "1"
+        SKIP_INSTALL: YES

@@ -1,0 +1,10 @@
+// Copy to Local.xcconfig (gitignored) to build for a device.
+//
+// DEVELOPMENT_TEAM is your Team ID: the OU field of your Apple Development
+// certificate (not the id in parentheses in its name):
+//   security find-certificate -a -c "Apple Development" -p | openssl x509 -noout -subject
+DEVELOPMENT_TEAM = ABCDE12345
+
+// Bundle ids must be unique to your team on a device; the App Group follows
+// (group.<id>). The extension gets "<id>.widgets".
+// OMNIWIDGET_BUNDLE_ID = com.example.omniwidget

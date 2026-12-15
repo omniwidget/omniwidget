@@ -5,6 +5,8 @@
  *   bun packages/daemon/src/main.ts list-pending        data sources waiting for approval
  *   bun packages/daemon/src/main.ts approve <id>        approve a widget's shell/mcp sources
  *   bun packages/daemon/src/main.ts revoke <id>         withdraw them
+ *   bun packages/daemon/src/main.ts sync                … plus the read-only sync endpoint for iOS (Sync.ts)
+ *   bun packages/daemon/src/main.ts sync pair           print the pairing code; `sync reset-token` rotates it
  *   OMNIWIDGET_DATA_DIR=/tmp/ow bun packages/daemon/src/main.ts
  *
  * `<id>` is an instance id from instances.json or a saved widget's id.
@@ -13,6 +15,7 @@ import { Cause, Effect, Fiber, Layer } from "effect"
 import { approve, listPending, revoke } from "./Approvals.ts"
 import { DataDir, layer } from "./Daemon.ts"
 import { Files } from "./Files.ts"
+import * as Sync from "./Sync.ts"
 
 const [command, id] = process.argv.slice(2)
 
@@ -30,7 +33,7 @@ const cli = (effect: Effect.Effect<void, unknown>) =>
     }
   )
 
-const usage = "usage: widgetd [list-pending | approve <id> | revoke <id>]"
+const usage = "usage: widgetd [list-pending | approve <id> | revoke <id> | sync [pair | reset-token]]"
 
 if (command === "list-pending") {
   cli(withFiles((files, dir) =>
@@ -60,11 +63,18 @@ if (command === "list-pending") {
             : `Revoked for ${r.title || r.widget}:\n${r.revoked.map((s) => `  ${s}`).join("\n")}`
         ))
   ))
-} else if (command !== undefined) {
+} else if (command === "sync" && id !== undefined) {
+  cli(Effect.gen(function*() {
+    if (!(yield* Sync.cli(id))) {
+      console.error(usage)
+      process.exit(2)
+    }
+  }).pipe(Effect.provide(Layer.merge(Files.layer, DataDir.layer))))
+} else if (command !== undefined && command !== "sync") {
   console.error(usage)
   process.exit(2)
 } else {
-  const fiber = Effect.runFork(Layer.launch(layer))
+  const fiber = Effect.runFork(Layer.launch(command === "sync" || Sync.enabledByEnv() ? Sync.withSync(layer) : layer))
 
   const shutdown = () => {
     Effect.runPromise(Fiber.interrupt(fiber)).finally(() => process.exit(0))

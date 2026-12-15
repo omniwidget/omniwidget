@@ -1,5 +1,8 @@
 // owrender: IR JSON → PNG via SwiftUI's ImageRenderer.
 //   owrender widget.json out.png [scale]
+// macOS only (AppKit for PNG encoding); on other platforms it's an empty stub
+// so the package still builds there.
+#if canImport(AppKit)
 import AppKit
 import OmniWidgetUI
 import SwiftUI
@@ -25,3 +28,4 @@ MainActor.assumeIsolated {
         exit(1)
     }
 }
+#endif
