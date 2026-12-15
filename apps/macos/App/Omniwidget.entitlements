@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Not sandboxed: the app reads widgetd's data dir anywhere on disk and
+	     mirrors it into the App Group container the extension can read. -->
+	<key>com.apple.security.application-groups</key>
+	<array>
+		<string>$(OMNIWIDGET_APP_GROUP)</string>
+	</array>
+</dict>
+</plist>
