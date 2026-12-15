@@ -3,7 +3,7 @@
 Agents (and people) write widgets as ordinary semantic HTML. The parser
 (`packages/core/src/HtmlDialect.ts`) reads what each element *means* and turns
 it into [IR nodes](ir.md). There's nothing to learn beyond normal HTML plus a
-few `data-` attributes and three `ow-` elements.
+few `data-` attributes and a handful of `ow-` elements.
 
 ## Root
 
@@ -106,8 +106,41 @@ Any other element — `<svg>`, `<canvas>`, `<script>`, custom elements, tables �
 is kept whole as an **Html** node with its original markup. Web surfaces show
 it; native surfaces show a snapshot of it (see [Renderers](renderers.md)).
 
+## Live data
+
+A widget can load its own data: `<ow-data>` elements declare sources and
+`{{…}}` placeholders, `data-each` and `data-if` place the values. The full
+reference (sources, formatters, permissions, threat model) is in
+[Live data](data-sources.md).
+
+```html
+<ow-widget title="Next meetings" refresh="300">
+  <ow-data name="events" source="mcp" server="calendar" tool="list_events" args='{"max":3}' select="items"
+           sample='[{"title":"Standup","start":"2026-12-15T09:30:00Z"}]'></ow-data>
+  <ow-data name="wx" source="http" select="current" sample='{"temperature_2m":18}'
+           url="https://api.open-meteo.com/v1/forecast?latitude=52.5&longitude=13.4&current=temperature_2m"></ow-data>
+  <h2>{{wx.temperature_2m | number:0}}°</h2>
+  <ul><li data-each="events" data-limit="3" data-href="{{url}}">{{title}}<small>{{start | time}}</small></li></ul>
+  <small data-if="!events">Nothing scheduled</small>
+</ow-widget>
+```
+
+| Markup | Meaning |
+|---|---|
+| `<ow-data name source …>` | A data source: `http` (`url`), `shell` (`command`) or `mcp` (`server`, `tool`, `args`); plus `select`, `timeout`, `sample`. Never drawn. |
+| `{{path \| formatter}}` | A value as escaped text; formatters `time`, `date`, `datetime`, `relative`, `number`, `percent`, `upper`, `lower`, `length`, `truncate`, `default` |
+| `data-each="path"` (+ `data-limit`) | Repeat the element per array item |
+| `data-if="path"` / `data-if="!path"` | Keep the element only if the value is non-empty / empty |
+
+`shell` and `mcp` sources only run once the user approves them; until then
+the widget shows "Needs approval". The parser itself ignores `<ow-data>`, so
+a template parsed without data simply has empty values.
+
 ## Streaming
 
 The parser accepts incomplete documents. `parse(html.slice(0, n))` always
 returns a valid widget, and it only grows as `n` grows, so hosts can render
-while an agent is still writing.
+while an agent is still writing. For templates, `Declarative.preview(html)`
+renders a partial document with its `sample` data; an unfinished `<ow-data>`
+tag is ignored until it's complete, and an unfinished `{{…` renders as
+nothing.

@@ -1,23 +1,81 @@
 #!/usr/bin/env bun
 /**
  * widgetd — keeps every widget instance built and written to the data dir.
- *   bun packages/daemon/src/main.ts
+ *   bun packages/daemon/src/main.ts                     run the daemon
+ *   bun packages/daemon/src/main.ts list-pending        data sources waiting for approval
+ *   bun packages/daemon/src/main.ts approve <id>        approve a widget's shell/mcp sources
+ *   bun packages/daemon/src/main.ts revoke <id>         withdraw them
  *   OMNIWIDGET_DATA_DIR=/tmp/ow bun packages/daemon/src/main.ts
+ *
+ * `<id>` is an instance id from instances.json or a saved widget's id.
  */
 import { Cause, Effect, Fiber, Layer } from "effect"
-import { layer } from "./Daemon.ts"
+import { approve, listPending, revoke } from "./Approvals.ts"
+import { DataDir, layer } from "./Daemon.ts"
+import { Files } from "./Files.ts"
 
-const fiber = Effect.runFork(Layer.launch(layer))
+const [command, id] = process.argv.slice(2)
 
-const shutdown = () => {
-  Effect.runPromise(Fiber.interrupt(fiber)).finally(() => process.exit(0))
-}
-process.once("SIGINT", shutdown)
-process.once("SIGTERM", shutdown)
+const withFiles = <A, E>(f: (files: Files["Service"], dataDir: string) => Effect.Effect<A, E>) =>
+  Effect.gen(function*() {
+    return yield* f(yield* Files, yield* DataDir)
+  }).pipe(Effect.provide(Layer.merge(Files.layer, DataDir.layer)))
 
-fiber.addObserver((exit) => {
-  if (exit._tag === "Failure" && !Cause.hasInterruptsOnly(exit.cause)) {
-    console.error("widgetd stopped:", exit.cause)
-    process.exit(1)
+const cli = (effect: Effect.Effect<void, unknown>) =>
+  Effect.runPromise(effect).then(
+    () => process.exit(0),
+    (error) => {
+      console.error(String(error instanceof Error ? error.message : error))
+      process.exit(1)
+    }
+  )
+
+const usage = "usage: widgetd [list-pending | approve <id> | revoke <id>]"
+
+if (command === "list-pending") {
+  cli(withFiles((files, dir) =>
+    Effect.map(listPending(files, dir), (pending) => {
+      if (pending.length === 0) return console.log("Nothing is waiting for approval.")
+      for (const p of pending) console.log(`${p.instance}\t${p.title || p.widget}\t${p.name}\t${p.summary}`)
+      console.log(`\nApprove with: widgetd approve <instance>`)
+    })
+  ))
+} else if (command === "approve" || command === "revoke") {
+  if (!id) {
+    console.error(usage)
+    process.exit(2)
   }
-})
+  cli(withFiles((files, dir) =>
+    command === "approve"
+      ? Effect.map(approve(files, dir, id), (r) =>
+        console.log(
+          r.approved.length === 0
+            ? `Nothing new to approve for ${r.title || r.widget}.`
+            : `Approved for ${r.title || r.widget}:\n${r.approved.map((s) => `  ${s}`).join("\n")}`
+        ))
+      : Effect.map(revoke(files, dir, id), (r) =>
+        console.log(
+          r.revoked.length === 0
+            ? `Nothing was approved for ${r.title || r.widget}.`
+            : `Revoked for ${r.title || r.widget}:\n${r.revoked.map((s) => `  ${s}`).join("\n")}`
+        ))
+  ))
+} else if (command !== undefined) {
+  console.error(usage)
+  process.exit(2)
+} else {
+  const fiber = Effect.runFork(Layer.launch(layer))
+
+  const shutdown = () => {
+    Effect.runPromise(Fiber.interrupt(fiber)).finally(() => process.exit(0))
+  }
+  process.once("SIGINT", shutdown)
+  process.once("SIGTERM", shutdown)
+
+  fiber.addObserver((exit) => {
+    if (exit._tag === "Failure" && !Cause.hasInterruptsOnly(exit.cause)) {
+      console.error("widgetd stopped:", exit.cause)
+      process.exit(1)
+    }
+  })
+}

@@ -1,18 +1,20 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test"
-import { Effect, Layer, Schema } from "effect"
+import { ConfigProvider, Effect, Layer, Schema } from "effect"
 import { McpTest } from "effect/ai"
 import { BunFileSystem } from "@effect/platform-bun"
-import { HtmlDialect, Ir } from "@omniwidget/core"
+import { Declarative, HtmlDialect, Ir } from "@omniwidget/core"
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { ELEMENTS, EXAMPLES, guide, TOPICS } from "../src/Guide.ts"
+import { DATA_EXAMPLE, ELEMENTS, EXAMPLES, guide, TOPICS } from "../src/Guide.ts"
 import { buildPreview, PREVIEW_MIME_TYPE, PREVIEW_URI } from "../src/Preview.ts"
 import { PROTOCOLS, Registrations } from "../src/Server.ts"
 import { WidgetResult } from "../src/Tools.ts"
 import { hostPage } from "./host-harness.ts"
 
 const dataDir = mkdtempSync(join(tmpdir(), "omniwidget-mcp-"))
+/** Explicit: the default provider snapshots the environment once per process. */
+const config = ConfigProvider.layer(ConfigProvider.fromEnv({ env: { OMNIWIDGET_DATA_DIR: dataDir } }))
 const previousDataDir = process.env.OMNIWIDGET_DATA_DIR
 beforeAll(() => {
   process.env.OMNIWIDGET_DATA_DIR = dataDir
@@ -27,7 +29,7 @@ afterAll(() => {
 const withClient = <A, E>(f: (client: McpTest.Client) => Effect.Effect<A, E>) =>
   Effect.runPromise(
     Effect.gen(function*() {
-      const client = yield* McpTest.makeClient(Registrations.pipe(Layer.provide(BunFileSystem.layer)), {
+      const client = yield* McpTest.makeClient(Registrations.pipe(Layer.provide(BunFileSystem.layer), Layer.provide(config)), {
         protocols: PROTOCOLS,
         name: "omniwidget",
         version: "test"
@@ -48,7 +50,17 @@ describe("tools", () => {
     const tools = await withClient((c) => c.listTools())
     const byName = new Map(tools.tools.map((t) => [t.name, t]))
     expect([...byName.keys()].sort()).toEqual(
-      ["create_widget", "delete_widget", "get_widget", "list_widgets", "update_widget", "widget_guide"]
+      [
+        "approval_status",
+        "create_widget",
+        "delete_widget",
+        "get_widget",
+        "hide_widget",
+        "list_widgets",
+        "show_widget",
+        "update_widget",
+        "widget_guide"
+      ]
     )
     for (const name of ["create_widget", "update_widget", "get_widget"]) {
       expect(byName.get(name)?._meta).toEqual({ ui: { resourceUri: PREVIEW_URI } })
@@ -82,7 +94,7 @@ describe("tools", () => {
         expect(textOf(created)).not.toContain("_tag")
 
         // One JSON file per widget, decoding back to the same IR.
-        const file = JSON.parse(readFileSync(join(dataDir, `${result.id}.json`), "utf8"))
+        const file = JSON.parse(readFileSync(join(dataDir, "widgets", `${result.id}.json`), "utf8"))
         expect(decodeWidget(file.widget)).toEqual(widget)
         expect(file.html).toBe(SAMPLE)
 
@@ -115,7 +127,7 @@ describe("tools", () => {
 
         const deleted = yield* c.callTool({ name: "delete_widget", arguments: { id: result.id } })
         expect(deleted.structuredContent).toEqual({ id: result.id, deleted: true })
-        expect(existsSync(join(dataDir, `${result.id}.json`))).toBe(false)
+        expect(existsSync(join(dataDir, "widgets", `${result.id}.json`))).toBe(false)
 
         const missing = yield* c.callTool({ name: "get_widget", arguments: { id: result.id } })
         expect(missing.isError).toBe(true)
@@ -133,7 +145,7 @@ describe("tools", () => {
     )
     const again = await withClient((c) => c.callTool({ name: "get_widget", arguments: { id } }))
     expect(decodeResult(again.structuredContent).widget.root).toEqual({ _tag: "Text", text: "Hello", style: "body" })
-    expect(readdirSync(dataDir)).toContain(`${id}.json`)
+    expect(readdirSync(join(dataDir, "widgets"))).toContain(`${id}.json`)
   })
 
   test("warns about empty widgets and rejects bad ids", async () => {
@@ -158,7 +170,7 @@ describe("tools", () => {
       Effect.gen(function*() {
         const all = textOf(yield* c.callTool({ name: "widget_guide", arguments: {} }))
         expect(all).toBe(guide())
-        for (const heading of ["## Elements", "## Layout", "## Root and sizes", "## Colors", "## Actions", "## Examples"]) {
+        for (const heading of ["## Elements", "## Layout", "## Root and sizes", "## Colors", "## Actions", "## Live data", "## Examples"]) {
           expect(all).toContain(heading)
         }
         const some = textOf(yield* c.callTool({ name: "widget_guide", arguments: { topics: ["sizes"] } }))
@@ -193,7 +205,20 @@ describe("guide", () => {
     for (const attr of new Set([...doc.matchAll(/`(data-[a-z-]+)/g)].map((m) => m[1]!))) {
       expect(`${attr}: ${text.includes(attr)}`).toBe(`${attr}: true`)
     }
-    expect(TOPICS.length).toBe(6)
+    expect(TOPICS.length).toBe(7)
+  })
+
+  test("the live data example defines its sources, has samples and no template warnings", () => {
+    const def = Declarative.define(DATA_EXAMPLE)
+    expect(def.errors).toEqual([])
+    expect(def.warnings).toEqual([])
+    expect(def.specs.map((s) => s.source)).toEqual(["http", "mcp"])
+    expect(def.specs.every((s) => s.sample !== undefined)).toBe(true)
+    const preview = JSON.stringify(Declarative.preview(DATA_EXAMPLE).root)
+    expect(preview).toContain(`"text":"18°"`)
+    expect(preview).toContain(`"title":"Standup"`)
+    expect(preview).not.toContain("{{")
+    expect(guide(["data"])).toContain("## Live data")
   })
 })
 
