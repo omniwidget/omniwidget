@@ -3,9 +3,9 @@
  *
  *   import { widgets, byId } from "@omniwidget/widgets"
  *
- * Safe to import in a browser: loaders that need a shell or the file system
- * load Bun's platform layer lazily, the first time they run. Every widget
- * has `sample` data so galleries can show it without loading.
+ * Safe to import in a browser: loaders declare the platform services they
+ * need and the host provides them (core's Platform.ts). Every widget has
+ * `sample` data so galleries can show it where its loader can't run.
  */
 import type { Source } from "@omniwidget/core"
 import { CountdownWidget } from "@omniwidget/widget-countdown"

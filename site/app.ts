@@ -3,7 +3,8 @@
  * widget source → HTML dialect → IR → web output adapter.
  */
 import { Effect, Schema } from "effect"
-import { Ir, Source } from "@omniwidget/core"
+import { Ir, Platform, Source } from "@omniwidget/core"
+import { widgets } from "@omniwidget/widgets"
 import { SunWidget } from "@omniwidget/widget-sun"
 import { CSS, render } from "@omniwidget/web"
 
@@ -26,14 +27,14 @@ document.head.append(style)
 
 const draw = () => {
   const settings = { ...current, exactLocation: false }
-  Effect.runPromise(Effect.forEach(SunWidget.sizes, (size) => Source.build(SunWidget, size, settings))).then(
+  Effect.runPromise(Effect.forEach(SunWidget.sizes, (size) => Source.build(SunWidget, size, settings)).pipe(Effect.provide(Platform.browser))).then(
     (widgets) => {
       for (const w of widgets) {
         const slot = $(`w-${w.size}`)
         slot.innerHTML = render(w)
       }
       const shown = widgets.find((w) => w.size === inspected) ?? widgets[0]!
-      Effect.runPromise(SunWidget.load(settings)).then((data) => {
+      Effect.runPromise(SunWidget.load(settings).pipe(Effect.provide(Platform.browser))).then((data) => {
         $("src").textContent = SunWidget.view(data, shown.size).replace(/\n\s+/g, "\n  ").trim()
       })
       $("ir").textContent = JSON.stringify(Schema.encodeSync(Ir.Widget)(shown), null, 2)
@@ -74,5 +75,29 @@ for (const btn of document.querySelectorAll<HTMLButtonElement>("button[data-copy
   })
 }
 
+/** Pure loaders run live in the page; the rest need a shell, files or a network this page can't reach. */
+const LIVE = new Set(["sunrise-sunset", "world-clocks", "countdown"])
+
+const gallery = () => {
+  const root = document.getElementById("gallery")
+  if (!root) return
+  Effect.runPromise(Effect.forEach(widgets, (source) => {
+    const size: Ir.Size = source.sizes.includes("medium") ? "medium" : source.sizes[0]!
+    const live = LIVE.has(source.id)
+    const built = live || source.sample === undefined
+      ? Source.build(source, size)
+      : Effect.succeed(Source.render(source, source.sample, size))
+    return built.pipe(
+      Effect.map((w) => ({ source, live, html: render(w) })),
+      Effect.catch(() => Effect.succeed(undefined))
+    )
+  }).pipe(Effect.provide(Platform.browser))).then((items) => {
+    root.innerHTML = items.filter((i) => i !== undefined).map((i) =>
+      `<figure class="tile"><div class="slot">${i.html}</div><figcaption><b>${i.source.title}</b> · ${i.live ? "live in this page" : "sample data"}</figcaption></figure>`
+    ).join("")
+  })
+}
+
 draw()
-setInterval(draw, 60_000)
+gallery()
+setInterval(() => { draw(); gallery() }, 60_000)

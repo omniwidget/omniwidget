@@ -16,13 +16,19 @@ const docs = [
   { id: "ir", label: "IR reference" },
   { id: "writing-a-widget", label: "Writing a widget" },
   { id: "renderers", label: "Renderers" },
+  { id: "widgets", label: "Widget catalog" },
+  { id: "mcp", label: "MCP server" },
+  { id: "raycast", label: "Raycast" },
+  { id: "companion", label: "Companion app" },
+  { id: "adaptive-cards", label: "Adaptive Cards" },
   { id: "adapters", label: "Adapters & protocols" },
   { id: "dogfood-sunrise-sunset", label: "Dogfood log" },
   { id: "roadmap", label: "Roadmap" }
 ]
 
 // 1. fresh SwiftUI renders
-const r = Bun.spawnSync(["bun", `${root}/scripts/render.ts`, dist], { cwd: root, stderr: "inherit" })
+// --sample: never publish this machine's live data (system stats, PRs, habits)
+const r = Bun.spawnSync(["bun", `${root}/scripts/render.ts`, dist, "--sample"], { cwd: root, stderr: "inherit" })
 if (r.exitCode !== 0) throw new Error("render failed")
 
 // 2. live demo bundle
@@ -81,6 +87,8 @@ h2{font-size:clamp(28px,4vw,40px);line-height:1.1;margin:0 0 10px;letter-spacing
 .renders img{display:block;max-width:100%;height:auto}
 .renders figure{margin:0}
 figcaption{font-size:13px;color:var(--soft);margin-top:6px}
+.gallery{display:flex;flex-wrap:wrap;gap:28px 24px;margin-top:20px;align-items:flex-start}
+.tile{margin:0}
 .steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:12px;margin:24px 0 0;padding:0;list-style:none}
 .steps li{background:var(--code);border-radius:14px;padding:14px 16px}
 .steps b{display:block;font-size:17px}
@@ -156,6 +164,12 @@ footer p{margin:0 0 6px;max-width:70ch}
 </div></section>
 
 <section class="band" style="padding-top:0"><div class="wrap">
+  <h2>More widgets, same pipeline</h2>
+  <p>Every widget that ships with omniwidget, drawn by the web renderer. The pure ones run live in this page; the ones that need your Mac, your files or GitHub show their fictional sample data here.</p>
+  <div class="gallery" id="gallery"></div>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap">
   <h2>Look inside</h2>
   <p>What the widget wrote, and what omniwidget understood. Pick a size; both panes follow the city above.</p>
   <div class="seg" id="sizes" role="group" aria-label="Size">
@@ -180,7 +194,7 @@ footer p{margin:0 0 6px;max-width:70ch}
   <p>omniwidget is an independent, MIT-licensed project. It is not affiliated with or endorsed by Anthropic, Raycast, Apple, Microsoft or Google.</p>
   <p>This page is built from the project's own docs and runs the project's own code.</p>
 </div></footer>
-<script>{${js}}</script>
+<script type="module">${js}</script>
 </body>
 </html>`
 
