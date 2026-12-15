@@ -10,7 +10,7 @@ streaming previews inside agent chats over MCP Apps.
 It is built for agents. Language models are fluent in HTML and it streams well,
 so agents author widgets as ordinary semantic HTML. omniwidget reads the
 *meaning* of that markup — `<meter>` is a gauge, `<dl>` is a set of stats,
-`<ul>` is a list — into a typed intermediate representation (IR), and each
+`<ul>` is a list, a simple `<svg>` is native vector paths — into a typed intermediate representation (IR), and each
 surface draws the IR with its own native components. Anything it can't
 understand is kept as web content, and surfaces that can't show web content get
 a snapshot image instead. Nothing is lost; it only degrades.
@@ -92,8 +92,10 @@ output adapter.
 | [MCP server](docs/mcp.md) | Tools, live preview, registering with Claude, conformance |
 | [Companion app](docs/companion.md) | widgetd and the floating-panel app |
 | [macOS widgets](docs/macos-widgets.md) | Omniwidget.app and its WidgetKit extension |
+| [iOS](docs/ios.md) | iPhone app, Home and Lock Screen widgets, Mac sync, on-device engine |
 | [Raycast](docs/raycast.md) | Mapping onto Raycast's widget templates, the generator |
 | [Adaptive Cards](docs/adaptive-cards.md) | Both directions; Windows widgets, PWA widgets, Teams |
+| [A2UI](docs/a2ui.md) | Google's agent-to-UI format as input |
 | [Adapters & protocols](docs/adapters.md) | Every format and surface, supported or planned |
 | [Dogfood log](docs/dogfood-sunrise-sunset.md) | Building the first widget: what broke, what we added |
 | [Roadmap](docs/roadmap.md) | What works, what's unverified, what's next |
@@ -107,11 +109,13 @@ packages/mcp             MCP server + MCP Apps live preview
 packages/daemon          widgetd: builds instances, runs data sources, approvals
 packages/raycast         Raycast mapping + extension generator
 packages/adaptive-cards  Adaptive Cards in and out
+packages/a2ui            A2UI input adapter
 packages/widgets         registry of the widgets that ship
 widgets/*                the widgets (sun, weather, world-clocks, countdown, system, github-prs, habits)
 apps/swift-render        SwiftUI renderer (OmniWidgetUI) + owrender CLI
 apps/companion           floating-panel companion app
 apps/macos               Omniwidget.app + WidgetKit extension (XcodeGen)
+apps/ios                 iPhone app + Home/Lock Screen widgets (XcodeGen)
 scripts/                 render.ts (gallery), site.ts (this documentation site)
 docs/                    the documentation (the site is generated from it)
 ```

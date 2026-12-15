@@ -56,7 +56,7 @@ Every node sits at one of three levels:
 
 | Level | Nodes | Drawn by |
 |---|---|---|
-| 1. Template | Stack, Text, Stat, Gauge, Chart, List, Range, Image, Badge, Button | native components everywhere |
+| 1. Template | Stack, Text, Stat, Gauge, Chart, List, Range, Image, Badge, Button, Vector | native components everywhere (Vector: a safe SVG subset drawn as native paths; charts use Swift Charts) |
 | 2. Web | Html | a web view (companion app, chat, docs) |
 | 3. Image | Raster | a PNG snapshot of the node it wraps |
 

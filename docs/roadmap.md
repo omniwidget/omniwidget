@@ -32,26 +32,25 @@
 - The preview inside Claude Desktop or claude.ai (tested only with the official
   host code in a browser)
 - Adaptive Cards in a real Windows Widgets board, Teams or Outlook
+- iOS on a real device: signing, Local Network permission, background refresh,
+  Home and Lock Screen placement, whether Claude for iOS handles `claude://` links
+- Approve/Revoke clicked in the companion's Settings window
+- OAuth login against a real cloud MCP server
 
 ## Next
 
-1. **Per-family layouts for WidgetKit** — build each instance in every size so
-   a small widget placed large isn't stretched.
-2. **Raster snapshots** — render `Html` nodes in an offscreen web view and send
-   images to surfaces that can't draw them.
-3. **Widget-local state** — paging, tabs and toggles without scripts.
-4. **Settings UI** — render each widget's settings Schema as controls in the
-   companion app, plus approvals and pending requests.
-5. **Remote MCP servers with OAuth** as data sources, so cloud connectors become
-   widgets.
-6. **A2UI** input adapter.
-7. **Distribution** — public repository, signed and notarized app, Homebrew.
+1. **Real-host checks** — the items under "Not verified yet".
+2. **Distribution** — public repository, signed and notarized app, Homebrew,
+   TestFlight for iOS.
+3. **TLS for Mac→iPhone sync** with a pinned certificate.
+4. **WidgetKit state buttons** — the `SetWidgetState` App Intent (recipe in
+   renderers.md) in the macOS and iOS extensions.
+
+Done since the first roadmap: native vector graphics and Swift Charts, raster
+snapshots as a last resort, widget-local state, the settings and approvals UI,
+OAuth for remote MCP servers, A2UI input, iOS.
 
 ## Open questions
 
-- Should `get_widget` hand an agent data that came from approved shell or MCP
-  sources?
-- Locks or a single writer for `instances.json`, which the MCP server and the
-  companion app both edit.
 - Per-widget locale and time zone for formatters.
 - Dark appearance: per-widget, or derived?

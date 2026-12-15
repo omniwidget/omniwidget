@@ -22,7 +22,9 @@ const docs = [
   { id: "raycast", label: "Raycast" },
   { id: "companion", label: "Companion app" },
   { id: "macos-widgets", label: "macOS widgets" },
+  { id: "ios", label: "iOS" },
   { id: "adaptive-cards", label: "Adaptive Cards" },
+  { id: "a2ui", label: "A2UI" },
   { id: "adapters", label: "Adapters & protocols" },
   { id: "dogfood-sunrise-sunset", label: "Dogfood log" },
   { id: "roadmap", label: "Roadmap" }
