@@ -10,7 +10,8 @@
     "test": "bun test",
     "typecheck": "tsc -p .",
     "site": "bun scripts/site.ts",
-    "render": "bun scripts/render.ts"
+    "render": "bun scripts/render.ts",
+    "mcp": "bun packages/mcp/src/main.ts"
   },
   "devDependencies": {
     "@types/bun": "^1.4.5",
@@ -24,6 +25,7 @@
   },
   "dependencies": {
     "@omniwidget/core": "workspace:*",
+    "@omniwidget/mcp": "workspace:*",
     "@omniwidget/widget-sun": "workspace:*",
     "@omniwidget/web": "workspace:*"
   }

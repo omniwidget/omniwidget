@@ -1,0 +1,207 @@
+/**
+ * Widgets an agent made over MCP: the HTML it wrote, the IR parsed from it,
+ * and a store that keeps them in memory and as one JSON file per widget.
+ */
+import { Config, Context, Effect, FileSystem, Layer, Ref, Schema } from "effect"
+import { HtmlDialect, Ir } from "@omniwidget/core"
+import { homedir } from "node:os"
+import { join } from "node:path"
+
+export class WidgetError extends Schema.TaggedError<WidgetError>()("WidgetError", {
+  message: Schema.String
+}) {}
+
+/** Lowercase letters, digits and dashes: safe as a file name. */
+export const WidgetId = Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9-]{0,79}$/)).annotate({
+  description: "A widget id returned by create_widget, e.g. \"weather-3fk9qa\""
+})
+
+export class StoredWidget extends Schema.Class<StoredWidget>("@omniwidget/mcp/StoredWidget")({
+  id: WidgetId,
+  /** The HTML dialect source the agent wrote. */
+  html: Schema.String,
+  createdAt: Schema.String,
+  updatedAt: Schema.String,
+  widget: Ir.Widget
+}) {}
+
+const StoredWidgetJson = Schema.fromJsonString(StoredWidget)
+const decodeStored = Schema.decodeUnknownEffect(StoredWidgetJson)
+const encodeStored = Schema.encodeEffect(StoredWidgetJson)
+
+/** HTML + overrides → validated widget. Tool arguments win over `<ow-widget>` attributes. */
+export const build = (
+  html: string,
+  options: { readonly id: string; readonly title?: string | undefined; readonly size?: Ir.Size | undefined }
+): Effect.Effect<Ir.Widget, WidgetError> =>
+  Effect.try({
+    try: () => {
+      const parsed = HtmlDialect.parse(html, options.id)
+      return new Ir.Widget({
+        ...parsed,
+        id: options.id,
+        title: options.title ?? parsed.title,
+        size: options.size ?? parsed.size
+      })
+    },
+    catch: (cause) =>
+      new WidgetError({ message: `The HTML did not produce a valid widget: ${cause instanceof Error ? cause.message : String(cause)}` })
+  })
+
+export interface Analysis {
+  /** How many nodes of each kind the IR has. */
+  readonly nodes: Record<string, number>
+  /** Things an author probably wants to fix. */
+  readonly warnings: ReadonlyArray<string>
+}
+
+/** Counts node kinds and flags markup that won't render natively. */
+export const analyze = (widget: Ir.Widget): Analysis => {
+  const nodes: Record<string, number> = {}
+  const rawTags: Array<string> = []
+  let runs = 0
+  const visit = (n: Ir.Node): void => {
+    nodes[n._tag] = (nodes[n._tag] ?? 0) + 1
+    switch (n._tag) {
+      case "Stack":
+        return n.children.forEach(visit)
+      case "Raster":
+        return visit(n.of)
+      case "Html": {
+        const tag = /^<\s*([a-zA-Z][\w-]*)/.exec(n.html)?.[1]
+        if (tag) rawTags.push(`<${tag.toLowerCase()}>`)
+        return
+      }
+      case "Button":
+        if (n.action._tag === "Run") runs++
+        return
+      case "List":
+        runs += n.items.filter((i) => i.action?._tag === "Run").length
+        return
+    }
+  }
+  visit(widget.root)
+  const warnings: Array<string> = []
+  if (widget.root._tag === "Stack" && widget.root.children.length === 0) {
+    warnings.push("The widget is empty: nothing in the HTML mapped to a node. Call widget_guide for the supported elements.")
+  }
+  if (rawTags.length > 0) {
+    const unique = [...new Set(rawTags)]
+    warnings.push(
+      `${rawTags.length} element(s) kept as raw HTML (${unique.join(", ")}): web surfaces draw them, native widgets only show a snapshot. Use dialect elements where you can.`
+    )
+  }
+  if (runs > 0) warnings.push(`${runs} data-run action(s): hosts ask the user before running commands, and chat previews can't run them.`)
+  if (!widget.title) warnings.push("The widget has no title.")
+  return { nodes, warnings }
+}
+
+export const summarize = (widget: Ir.Widget, analysis: Analysis): string => {
+  const kinds = Object.entries(analysis.nodes).map(([k, n]) => `${k}×${n}`).join(", ")
+  return [
+    `widget "${widget.title}" (id ${widget.id}, ${widget.size}): ${kinds}.`,
+    ...analysis.warnings.map((w) => `Warning: ${w}`)
+  ].join("\n")
+}
+
+const slug = (title: string) =>
+  title.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "widget"
+
+const randomSuffix = Effect.sync(() => crypto.randomUUID().replace(/-/g, "").slice(0, 6))
+
+export const defaultDataDir = () => join(homedir(), "Library", "Application Support", "omniwidget", "widgets")
+
+/** Where widget JSON files live: `OMNIWIDGET_DATA_DIR`, else the macOS app support folder. */
+export const DataDir = Config.String("OMNIWIDGET_DATA_DIR").pipe(Config.withDefault(defaultDataDir()))
+
+export class WidgetStore extends Context.Service<WidgetStore, {
+  readonly dataDir: string
+  readonly create: (input: { readonly title: string; readonly size?: Ir.Size | undefined; readonly html: string }) => Effect.Effect<StoredWidget, WidgetError>
+  readonly update: (input: {
+    readonly id: string
+    readonly html?: string | undefined
+    readonly title?: string | undefined
+    readonly size?: Ir.Size | undefined
+  }) => Effect.Effect<StoredWidget, WidgetError>
+  readonly get: (id: string) => Effect.Effect<StoredWidget, WidgetError>
+  readonly list: Effect.Effect<ReadonlyArray<StoredWidget>>
+  readonly remove: (id: string) => Effect.Effect<void, WidgetError>
+}>()("@omniwidget/mcp/WidgetStore") {
+  static readonly layer = Layer.effect(
+    WidgetStore,
+    Effect.gen(function*() {
+      const fs = yield* FileSystem.FileSystem
+      const dataDir = yield* DataDir
+      const fileOf = (id: string) => join(dataDir, `${id}.json`)
+      const ioError = (what: string) => (cause: { readonly message: string }) =>
+        new WidgetError({ message: `Could not ${what}: ${cause.message}` })
+
+      yield* fs.makeDirectory(dataDir, { recursive: true }).pipe(Effect.mapError(ioError(`create ${dataDir}`)))
+
+      const loaded = new Map<string, StoredWidget>()
+      for (const name of yield* fs.readDirectory(dataDir).pipe(Effect.mapError(ioError(`read ${dataDir}`)))) {
+        if (!name.endsWith(".json")) continue
+        const stored = yield* fs.readFileString(join(dataDir, name)).pipe(
+          Effect.flatMap(decodeStored),
+          Effect.tapError((e) => Effect.logWarning(`Skipping ${name}: ${e.message}`)),
+          Effect.option
+        )
+        if (stored._tag === "Some") loaded.set(stored.value.id, stored.value)
+      }
+      const widgets = yield* Ref.make(loaded)
+
+      const save = Effect.fnUntraced(function*(stored: StoredWidget) {
+        const json = yield* encodeStored(stored).pipe(Effect.mapError(ioError("encode the widget")))
+        const tmp = `${fileOf(stored.id)}.tmp`
+        yield* fs.writeFileString(tmp, json).pipe(Effect.mapError(ioError(`write ${tmp}`)))
+        yield* fs.rename(tmp, fileOf(stored.id)).pipe(Effect.mapError(ioError(`write ${fileOf(stored.id)}`)))
+        yield* Ref.update(widgets, (m) => new Map(m).set(stored.id, stored))
+        return stored
+      })
+
+      const get = Effect.fnUntraced(function*(id: string) {
+        const stored = (yield* Ref.get(widgets)).get(id)
+        if (stored === undefined) {
+          return yield* new WidgetError({ message: `No widget with id "${id}". Call list_widgets to see the ids.` })
+        }
+        return stored
+      })
+
+      const now = Effect.sync(() => new Date().toISOString())
+
+      return WidgetStore.of({
+        dataDir,
+        create: Effect.fnUntraced(function*({ title, size, html }) {
+          const existing = yield* Ref.get(widgets)
+          let id = `${slug(title)}-${yield* randomSuffix}`
+          while (existing.has(id)) id = `${slug(title)}-${yield* randomSuffix}`
+          const widget = yield* build(html, { id, title, size })
+          const at = yield* now
+          return yield* save(new StoredWidget({ id, html, createdAt: at, updatedAt: at, widget }))
+        }),
+        update: Effect.fnUntraced(function*({ id, html, title, size }) {
+          const prev = yield* get(id)
+          const widget = yield* build(html ?? prev.html, {
+            id,
+            title: title ?? prev.widget.title,
+            size: size ?? prev.widget.size
+          })
+          return yield* save(new StoredWidget({ ...prev, html: html ?? prev.html, updatedAt: yield* now, widget }))
+        }),
+        get,
+        list: Ref.get(widgets).pipe(
+          Effect.map((m) => [...m.values()].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)))
+        ),
+        remove: Effect.fnUntraced(function*(id: string) {
+          yield* get(id)
+          yield* fs.remove(fileOf(id), { force: true }).pipe(Effect.mapError(ioError(`delete ${fileOf(id)}`)))
+          yield* Ref.update(widgets, (m) => {
+            const next = new Map(m)
+            next.delete(id)
+            return next
+          })
+        })
+      })
+    })
+  )
+}
