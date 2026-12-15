@@ -24,6 +24,7 @@
   },
   "dependencies": {
     "@omniwidget/core": "workspace:*",
+    "@omniwidget/raycast": "workspace:*",
     "@omniwidget/widget-sun": "workspace:*",
     "@omniwidget/web": "workspace:*"
   }
