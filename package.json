@@ -23,6 +23,7 @@
     "typescript": "^7.0.2"
   },
   "dependencies": {
+    "@omniwidget/adaptive-cards": "workspace:*",
     "@omniwidget/core": "workspace:*",
     "@omniwidget/widget-sun": "workspace:*",
     "@omniwidget/web": "workspace:*"
