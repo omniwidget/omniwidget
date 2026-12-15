@@ -1,6 +1,7 @@
 // SwiftUI output adapter: draws the omniwidget IR with native views. The same
 // views back owrender, the companion app and the WidgetKit extension
 // (apps/macos), which uses `WidgetView(doc, hosted: true)`.
+import AppKit
 import SwiftUI
 
 public let widgetSizes: [String: CGSize] = [
@@ -50,6 +51,43 @@ public extension EnvironmentValues {
     }
 }
 
+/// Where a host keeps raster snapshots for the widget being drawn: the
+/// directory with `<path>.png` for each `Html`/`Raster` node (see `rasterPathName`).
+private struct RasterDirectoryKey: EnvironmentKey { static let defaultValue: URL? = nil }
+public extension EnvironmentValues {
+    var owRasterDirectory: URL? {
+        get { self[RasterDirectoryKey.self] }
+        set { self[RasterDirectoryKey.self] = newValue }
+    }
+}
+
+/// The file stem of a node's snapshot: the child indexes of the stacks from
+/// the root, joined with dots (`0`, `1.2`), or `root` for the root itself.
+/// Same rule as widgetd's `rasterPathName` (packages/daemon/src/Raster.ts).
+public func rasterPathName(_ path: [Int]) -> String {
+    path.isEmpty ? "root" : path.map(String.init).joined(separator: ".")
+}
+
+/// The raster directory widgetd writes next to an instance's JSON:
+/// `<id>.<size>.json` → `<id>.<size>.raster`, and `<id>.json` (the instance's
+/// own size) → `<id>.<doc.size>.raster`.
+public func rasterDirectory(forWidgetJSON url: URL, size: String) -> URL {
+    var stem = url.deletingPathExtension().lastPathComponent
+    if !stem.hasSuffix(".\(size)") { stem += ".\(size)" }
+    return url.deletingLastPathComponent().appendingPathComponent("\(stem).raster", isDirectory: true)
+}
+
+public extension Node {
+    /// Whether the tree has nodes that need a snapshot (or a web view).
+    var needsRaster: Bool {
+        switch self {
+        case .html, .raster: true
+        case let .stack(_, _, _, _, children): children.contains { $0.needsRaster }
+        default: false
+        }
+    }
+}
+
 public struct WidgetView: View {
     let widget: WidgetDocument
     let hosted: Bool
@@ -65,13 +103,13 @@ public struct WidgetView: View {
     public var body: some View {
         let fg = widget.foregroundColor
         if hosted {
-            NodeView(node: widget.root, fill: true)
+            NodeView(node: widget.root, path: [], fill: true)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .foregroundStyle(fg)
                 .environment(\.owForeground, fg)
         } else {
             let size = widgetSizes[widget.size] ?? widgetSizes["medium"]!
-            NodeView(node: widget.root, fill: true)
+            NodeView(node: widget.root, path: [], fill: true)
                 .padding(16)
                 .frame(width: size.width, height: size.height, alignment: .topLeading)
                 .background(widget.backgroundColor, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
@@ -83,6 +121,8 @@ public struct WidgetView: View {
 
 struct NodeView: View {
     let node: Node
+    /// Index path from the root, naming raster snapshots.
+    let path: [Int]
     var fill = false
     @Environment(\.owForeground) private var fg
     @Environment(\.owActionWrapper) private var actionWrapper
@@ -119,7 +159,7 @@ struct NodeView: View {
         case let .stack(direction, gap, align, justify, children):
             stack(direction: direction, gap: gap, align: align, justify: justify, children: children)
         case let .raster(inner):
-            NodeView(node: inner)
+            if let image = rasterImage { RasterImage(image: image) } else { NodeView(node: inner, path: path) }
         case let .text(text, style, tone):
             Text(text).font(font(style)).foregroundStyle(toneColor(tone)).lineLimit(1)
                 .kerning(style == "display" ? -0.9 : 0)
@@ -180,10 +220,20 @@ struct NodeView: View {
         case let .range(spans, marker, labels):
             RangeView(spans: spans, marker: marker, labels: labels)
         case .html:
-            // Web content: the companion app shows it in a web view; elsewhere
-            // Fidelity.lower turns it into a Raster snapshot first.
-            RoundedRectangle(cornerRadius: 8).fill(fg.opacity(0.08)).overlay(Image(systemName: "globe").foregroundStyle(toneColor(.muted)))
+            // Web content: drawn from the host's snapshot when there is one
+            // (`owRasterDirectory`); the companion app may show a web view instead.
+            if let image = rasterImage { RasterImage(image: image) } else {
+                RoundedRectangle(cornerRadius: 8).fill(fg.opacity(0.08)).overlay(Image(systemName: "globe").foregroundStyle(toneColor(.muted)))
+            }
         }
+    }
+
+    @Environment(\.owRasterDirectory) private var rasterDirectory
+
+    /// This node's snapshot, `<owRasterDirectory>/<path>.png`, if the host made one.
+    var rasterImage: NSImage? {
+        guard let rasterDirectory else { return nil }
+        return NSImage(contentsOf: rasterDirectory.appendingPathComponent("\(rasterPathName(path)).png"))
     }
 
     @ViewBuilder
@@ -202,7 +252,7 @@ struct NodeView: View {
                 if justify == "end" { Spacer(minLength: 0) }
                 ForEach(items, id: \.offset) { i, child in
                     if between && i > 0 { Spacer(minLength: 0) }
-                    NodeView(node: child)
+                    NodeView(node: child, path: path + [i])
                 }
             }
             // Rows hug their content unless they spread it out.
@@ -217,11 +267,26 @@ struct NodeView: View {
                 if justify == "end" { Spacer(minLength: 0) }
                 ForEach(items, id: \.offset) { i, child in
                     if between && i > 0 { Spacer(minLength: 0) }
-                    NodeView(node: child)
+                    NodeView(node: child, path: path + [i])
                 }
             }
             .frame(maxWidth: align == nil ? .infinity : nil, maxHeight: fill || between ? .infinity : nil, alignment: .topLeading)
         }
+    }
+}
+
+/// A 2x snapshot drawn at its point size (pixels / 2), shrunk to fit if the
+/// space is smaller; never enlarged.
+struct RasterImage: View {
+    let image: NSImage
+    var body: some View {
+        let px = image.representations.first.map { CGSize(width: $0.pixelsWide, height: $0.pixelsHigh) } ?? image.size
+        let pt = CGSize(width: px.width / 2, height: px.height / 2)
+        Image(nsImage: image)
+            .resizable()
+            .interpolation(.high)
+            .aspectRatio(contentMode: .fit)
+            .frame(maxWidth: pt.width, maxHeight: pt.height)
     }
 }
 

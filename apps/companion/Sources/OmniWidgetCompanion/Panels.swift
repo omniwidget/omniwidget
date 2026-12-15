@@ -53,11 +53,16 @@ final class AppModel: ObservableObject {
     private var watchers: [PathWatcher] = []
 
     func start() {
+        Rasterizer.shared.onChange.append { [weak self] in self?.instances.forEach { $0.rastersChanged() } }
         reloadInstances()
+        Rasterizer.shared.schedule()
         watchers = [
             PathWatcher(DataDir.url) { [weak self] in self?.reloadInstances() },
             PathWatcher(DataDir.instancesFile, isDirectory: false) { [weak self] in self?.reloadInstances() },
-            PathWatcher(DataDir.instancesDir) { [weak self] in self?.reloadWidgets() },
+            PathWatcher(DataDir.instancesDir) { [weak self] in
+                self?.reloadWidgets()
+                Rasterizer.shared.schedule()
+            },
         ]
     }
 

@@ -42,7 +42,11 @@ let widgetActions = ActionWrapper { action, content in
 /// the content margins and the container background (see OmniwidgetEntryView).
 struct InstanceWidgetContent: View {
     let doc: WidgetDocument
+    /// `<group>/instances/<id>.<size>.raster`: snapshots for Html/Raster nodes.
+    var rasters: URL? = nil
     var body: some View {
-        WidgetView(doc, hosted: true).environment(\.owActionWrapper, widgetActions)
+        WidgetView(doc, hosted: true)
+            .environment(\.owActionWrapper, widgetActions)
+            .environment(\.owRasterDirectory, rasters)
     }
 }

@@ -4,6 +4,11 @@
  *   <dataDir>/instances.json          what to run (created with defaults if missing)
  *   <dataDir>/instances/<id>.json     encoded `Ir.Widget`, rewritten atomically
  *   <dataDir>/instances/<id>.html     the same widget through the web renderer
+ *   <dataDir>/instances/<id>.<size>.json   the instance in each size its source has
+ *                                     (`sizesToBuild`), for WidgetKit's families
+ *   <dataDir>/instances/<id>.<size>.raster/<path>.html   pages for hosts to
+ *                                     rasterize: Html/Raster nodes (Raster.ts)
+ *   <dataDir>/sources.json            every source with its settings schema (Catalog.ts)
  *
  * Each instance runs `Source.build` on its source's `refresh` schedule in its
  * own fiber. A failed refresh is logged and leaves the last good files alone.
@@ -21,9 +26,11 @@
 import { homedir } from "node:os"
 import { join } from "node:path"
 import { Config, Context, Duration, Effect, FiberMap, Layer, Option, Predicate, Ref, Schedule, Schema, Semaphore, Stream } from "effect"
-import { Declarative, Ir, Platform, Source } from "@omniwidget/core"
+import { Adapters, Declarative, Ir, Platform, Source } from "@omniwidget/core"
 import { approvalHash, approvalsPath, isApprovedIn, pendingItems, pendingPath, readApprovals } from "./Approvals.ts"
-import { CSS, render } from "@omniwidget/web"
+import { CSS, render, SIZES } from "@omniwidget/web"
+import { catalog, sourcesPath } from "./Catalog.ts"
+import { rasterPage, rasterTargets } from "./Raster.ts"
 import { Files } from "./Files.ts"
 import { defaultInstances, type Instance, InstancesJson } from "./Instances.ts"
 import { gatedSpecs, libraryDir, readSaved, type SavedWidget } from "./Library.ts"
@@ -47,8 +54,26 @@ export const paths = (dataDir: string) => ({
   instancesFile: join(dataDir, "instances.json"),
   instancesDir: join(dataDir, "instances"),
   json: (id: string) => join(dataDir, "instances", `${id}.json`),
-  html: (id: string) => join(dataDir, "instances", `${id}.html`)
+  html: (id: string) => join(dataDir, "instances", `${id}.html`),
+  /** The instance built in `size` (every size in `sizesToBuild`). */
+  sized: (id: string, size: Ir.Size) => join(dataDir, "instances", `${id}.${size}.json`),
+  /** Raster pages (and the host's PNGs) for the instance in `size`. */
+  raster: (id: string, size: Ir.Size) => join(dataDir, "instances", `${id}.${size}.raster`),
+  sourcesFile: join(dataDir, "sources.json")
 })
+
+const ALL_SIZES = Object.keys(SIZES) as ReadonlyArray<Ir.Size>
+
+/**
+ * The sizes widgetd builds an instance in, its own size first. WidgetKit
+ * picks the file for its family (`<id>.<size>.json`). Building all of them
+ * costs one render per size (the data loads once); to build fewer (only for
+ * instances on some surface), change this.
+ */
+export const sizesToBuild = (inst: Instance, source: AnySource): ReadonlyArray<Ir.Size> => [
+  inst.size,
+  ...source.sizes.filter((s: Ir.Size) => s !== inst.size)
+]
 
 /** A standalone page for web tiles: the web renderer's output, transparent around the widget. */
 export const webPage = (widget: Ir.Widget) =>
@@ -83,6 +108,7 @@ export class Daemon extends Context.Service<Daemon, {
       const p = paths(dataDir)
       const mcp = yield* Effect.serviceOption(McpServers)
       const lastPending = yield* Ref.make("")
+      const lastCatalog = yield* Ref.make("")
       const fibers = yield* FiberMap.make<string>()
       /** Instance id → key of what it's running (widget, size, settings). */
       const state = yield* Ref.make(new Map<string, string>())
@@ -90,13 +116,62 @@ export class Daemon extends Context.Service<Daemon, {
       /** The platform loaders run on, captured once: whoever builds this layer chooses it. */
       const platform = yield* Effect.context<Platform.Services>()
 
-      const refreshOnce = Effect.fnUntraced(function*(inst: Instance, source: AnySource) {
-        const widget = yield* Source.build(source, inst.size, mergeSettings(source, inst.settings)).pipe(
-          Effect.provideContext(platform)
+      /** Writes `path` only when its content changed (raster pages: hosts re-snapshot on change). */
+      const writeIfChanged = (path: string, content: string) =>
+        files.read(path).pipe(
+          Effect.flatMap((old) => Option.contains(old, content) ? Effect.void : files.writeAtomic(path, content))
         )
+
+      /** The raster pages for one size; removes pages (and PNGs) of nodes that are gone. */
+      const writeRasters = Effect.fnUntraced(function*(id: string, widget: Ir.Widget) {
+        const dir = p.raster(id, widget.size)
+        const targets = rasterTargets(widget.root)
+        if (targets.length === 0) return yield* files.remove(dir)
+        const keep = new Set(targets.map((t) => t.path))
+        for (const name of yield* files.list(dir)) {
+          const stem = name.replace(/\.(html|png)$/, "")
+          if (!keep.has(stem)) yield* files.remove(join(dir, name))
+        }
+        for (const t of targets) yield* writeIfChanged(join(dir, `${t.path}.html`), rasterPage(widget, t.node))
+      })
+
+      const encode = (widget: Ir.Widget) => JSON.stringify(encodeWidget(widget), null, 2) + "\n"
+
+      const refreshOnce = Effect.fnUntraced(function*(inst: Instance, source: AnySource) {
+        const settings = yield* Schema.decodeUnknownEffect(source.config)(mergeSettings(source, inst.settings)).pipe(
+          Effect.mapError((cause) => new Adapters.AdapterError({ adapter: source.id, message: "Invalid settings", cause }))
+        )
+        const data = yield* source.load(settings).pipe(Effect.provideContext(platform))
+        const renderIn = (size: Ir.Size) =>
+          Effect.try({
+            try: () => Source.render(source, data, size),
+            catch: (cause) => new Adapters.AdapterError({ adapter: source.id, message: `view failed (${size})`, cause })
+          })
+        const [own, ...others] = sizesToBuild(inst, source)
+        // The instance's own size first: if it fails, the refresh fails and the last good files stay.
+        const widget = yield* renderIn(own!)
+        yield* writeRasters(inst.id, widget)
+        yield* files.writeAtomic(p.sized(inst.id, widget.size), encode(widget))
         yield* files.writeAtomic(p.html(inst.id), webPage(widget))
-        yield* files.writeAtomic(p.json(inst.id), JSON.stringify(encodeWidget(widget), null, 2) + "\n")
+        yield* files.writeAtomic(p.json(inst.id), encode(widget))
+        for (const size of others) {
+          yield* renderIn(size).pipe(
+            Effect.tap((w) => writeRasters(inst.id, w)),
+            Effect.flatMap((w) => files.writeAtomic(p.sized(inst.id, size), encode(w))),
+            Effect.catch((e) => Effect.logWarning(`${inst.id}: no ${size} layout`, e))
+          )
+        }
         yield* Effect.logDebug(`refreshed ${inst.id}`)
+      })
+
+      /** Every file widgetd writes for an instance. */
+      const removeOutputs = Effect.fnUntraced(function*(id: string) {
+        yield* files.remove(p.json(id))
+        yield* files.remove(p.html(id))
+        for (const size of ALL_SIZES) {
+          yield* files.remove(p.sized(id, size))
+          yield* files.remove(p.raster(id, size))
+        }
       })
 
       const runInstance = (inst: Instance, source: AnySource) =>
@@ -158,8 +233,7 @@ export class Daemon extends Context.Service<Daemon, {
           yield* FiberMap.remove(fibers, id)
           if (!next) {
             yield* Effect.logInfo(`stopped ${id}`)
-            yield* files.remove(p.json(id))
-            yield* files.remove(p.html(id))
+            yield* removeOutputs(id)
           }
         }
         for (const [id, { inst, source, key }] of desired) {
@@ -176,6 +250,15 @@ export class Daemon extends Context.Service<Daemon, {
             JSON.stringify({ updatedAt: new Date().toISOString(), pending: JSON.parse(pending) }, null, 2) + "\n"
           )
           yield* Ref.set(lastPending, pending)
+        }
+
+        const entries = JSON.stringify(yield* catalog(files, dataDir, sources.all))
+        if (entries !== (yield* Ref.get(lastCatalog))) {
+          yield* files.writeAtomic(
+            sourcesPath(dataDir),
+            JSON.stringify({ updatedAt: new Date().toISOString(), sources: JSON.parse(entries) }, null, 2) + "\n"
+          )
+          yield* Ref.set(lastCatalog, entries)
         }
       }).pipe(
         Effect.catch((error) => Effect.logError(`can't apply ${p.instancesFile}; keeping current instances`, error)),
@@ -198,8 +281,8 @@ export const Watcher = Layer.effectDiscard(Effect.gen(function*() {
   const files = yield* Files
   const dataDir = yield* DataDir
   yield* Effect.logInfo(`widgetd: data dir ${dataDir}`)
-  yield* daemon.reconcile
   const approvals = approvalsPath(dataDir).slice(dataDir.length + 1)
+  // Watch first, then reconcile: a change made while the first reconcile runs isn't missed.
   yield* Stream.merge(
     files.watch(dataDir, (name) => name === "instances.json" || name === approvals),
     files.watch(libraryDir(dataDir), (name) => name.endsWith(".json"))
@@ -209,6 +292,7 @@ export const Watcher = Layer.effectDiscard(Effect.gen(function*() {
     Effect.catch((error) => Effect.logError("watching the data dir failed", error)),
     Effect.forkScoped
   )
+  yield* daemon.reconcile
 }))
 
 /** Everything but the data dir, sources and file system. */

@@ -1,6 +1,7 @@
 // --snapshot <dir>: render every instance to <dir>/<id>.png (native tiles via
 // ImageRenderer, web tiles via an offscreen WKWebView) plus desktop.png, the
-// visible instances laid out at their saved positions. Then exit.
+// visible instances laid out at their saved positions. Then exit. Rasterizes
+// stale Html/Raster nodes first, as the running app does.
 import AppKit
 import OmniWidgetUI
 import SwiftUI
@@ -14,6 +15,8 @@ enum Snapshot {
             FileHandle.standardError.write("no readable \(DataDir.instancesFile.path); run widgetd first\n".data(using: .utf8)!)
             return 1
         }
+        let rasters = await Rasterizer.shared.runAll()
+        if rasters > 0 { print("rasterized \(rasters) node(s)") }
         var tiles: [(config: InstanceConfig, image: NSImage)] = []
         var failures = 0
         for config in file.instances {
@@ -26,7 +29,7 @@ enum Snapshot {
             let web = usesWeb(config, doc)
             let image: NSImage? = web
                 ? await webImage(DataDir.html(config.id), size: pointSize(config.size))
-                : nativeImage(doc, scale: scale)
+                : nativeImage(doc, rasters: doc.rasterDirectory(instance: config.id), scale: scale)
             guard let image, let png = pngData(image) else {
                 print("fail \(config.id): couldn't render")
                 failures += 1
@@ -66,8 +69,8 @@ enum Snapshot {
         return failures == 0 ? 0 : 1
     }
 
-    static func nativeImage(_ doc: WidgetDocument, scale: CGFloat) -> NSImage? {
-        let renderer = ImageRenderer(content: WidgetView(doc))
+    static func nativeImage(_ doc: WidgetDocument, rasters: URL?, scale: CGFloat) -> NSImage? {
+        let renderer = ImageRenderer(content: WidgetView(doc).environment(\.owRasterDirectory, rasters))
         renderer.scale = scale
         guard let cg = renderer.cgImage else { return nil }
         return NSImage(cgImage: cg, size: pointSize(doc.size))

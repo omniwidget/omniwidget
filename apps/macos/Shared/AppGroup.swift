@@ -2,7 +2,9 @@
 // The app mirrors widgetd's data dir into it (App/WidgetMirror.swift); the
 // sandboxed extension can read nothing else:
 //   <group>/instances.json        copy of <dataDir>/instances.json
-//   <group>/instances/<id>.json   copy of each instance's encoded IR
+//   <group>/instances/<id>.json   copy of each instance's encoded IR (its own size)
+//   <group>/instances/<id>.<size>.json            the instance in every size its source has
+//   <group>/instances/<id>.<size>.raster/<path>.png   raster snapshots of Html/Raster nodes
 import Foundation
 import OmniWidgetUI
 
@@ -23,6 +25,27 @@ enum AppGroup {
     static var instancesFile: URL? { container?.appendingPathComponent("instances.json") }
     static var instancesDir: URL? { container?.appendingPathComponent("instances", isDirectory: true) }
     static func json(_ id: String) -> URL? { instancesDir?.appendingPathComponent("\(id).json") }
+    static func json(_ id: String, size: String) -> URL? { instancesDir?.appendingPathComponent("\(id).\(size).json") }
+    static func raster(_ id: String, size: String) -> URL? {
+        instancesDir?.appendingPathComponent("\(id).\(size).raster", isDirectory: true)
+    }
+}
+
+/// The widgetd size drawn in each WidgetKit family. Extra large has no
+/// layout of its own: it gets the large one.
+func widgetSize(forFamily family: String) -> String? {
+    switch family {
+    case "systemSmall": "small"
+    case "systemMedium": "medium"
+    case "systemLarge", "systemExtraLarge": "large"
+    default: nil
+    }
+}
+
+/// An instance's IR for one family, and where its raster snapshots are.
+struct FamilyDocument {
+    let doc: WidgetDocument
+    let rasters: URL?
 }
 
 /// One entry of the mirrored instances.json (only what the widget needs).
@@ -44,5 +67,15 @@ enum GroupStore {
     static func document(_ id: String) -> WidgetDocument? {
         guard let url = AppGroup.json(id), let data = try? Data(contentsOf: url) else { return nil }
         return try? JSONDecoder().decode(WidgetDocument.self, from: data)
+    }
+
+    /// The layout widgetd built for the family's size (`<id>.<size>.json`),
+    /// else the instance's own (`<id>.json`), which is then stretched or clipped.
+    static func document(_ id: String, family: String) -> FamilyDocument? {
+        if let size = widgetSize(forFamily: family), let url = AppGroup.json(id, size: size),
+           let data = try? Data(contentsOf: url), let doc = try? JSONDecoder().decode(WidgetDocument.self, from: data) {
+            return FamilyDocument(doc: doc, rasters: AppGroup.raster(id, size: doc.size))
+        }
+        return document(id).map { FamilyDocument(doc: $0, rasters: AppGroup.raster(id, size: $0.size)) }
     }
 }

@@ -23,6 +23,9 @@ final class InstanceModel: ObservableObject, Identifiable {
     }
 
     var title: String { doc?.title ?? config.widget }
+
+    /// New raster PNGs: redraw (native tiles read them while drawing).
+    func rastersChanged() { version += 1 }
     var web: Bool { usesWeb(config, doc) }
 
     func reload() {
@@ -52,6 +55,8 @@ struct TileView: View {
                         .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
                 } else {
                     WidgetView(doc)
+                        .environment(\.owRasterDirectory, doc.rasterDirectory(instance: model.config.id))
+                        .id(model.version)
                 }
             } else {
                 RoundedRectangle(cornerRadius: 22, style: .continuous)
