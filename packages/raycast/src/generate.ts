@@ -41,7 +41,7 @@ export const WIDGETS: ReadonlyArray<WidgetEntry> = [
 export const REPO_ROOT = Path.resolve(import.meta.dir, "../../..")
 const TEMPLATE = Path.join(import.meta.dir, "../template/omniwidget.tsx")
 /** The @raycast/api release whose Widget API this generator targets. */
-export const RAYCAST_API_VERSION = "^2.17.0"
+export const RAYCAST_API_VERSION = "^2.17.1"
 
 /** Seconds → a manifest interval ("90s", "1m", "2h", "1d"); Raycast's shortest is 10s. */
 export const interval = (seconds: number): string => {
@@ -108,7 +108,7 @@ export const manifest = (widgets: ReadonlyArray<ResolvedWidget>, author = "omniw
     ...(w.source.refresh ? { interval: interval(w.source.refresh) } : {})
   })),
   dependencies: { "@raycast/api": RAYCAST_API_VERSION },
-  devDependencies: { "@types/react": "19.3.0", "@types/node": "26.6.5", typescript: "^5.8.0" },
+  devDependencies: { "@types/react": "19.3.4", "@types/node": "26.6.12", typescript: "^7.0.2" },
   // Without -o, `ray build` installs into ~/.config/raycast/extensions; keep builds local.
   scripts: { build: "ray build -e dist -o dist", dev: "ray develop", lint: "ray lint", check: "tsc --noEmit" }
 })

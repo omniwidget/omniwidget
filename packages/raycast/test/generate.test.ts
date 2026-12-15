@@ -25,7 +25,7 @@ test("intervals use the manifest's format and Raycast's 10s floor", () => {
 test("writes a manifest declaring one widget per source", async () => {
   const pkg = await Bun.file(Path.join(OUT, "package.json")).json()
   expect(pkg).toMatchObject({ name: "omniwidget", icon: "icon.png", author: "someone", license: "MIT" })
-  expect(pkg.dependencies["@raycast/api"]).toBe("^2.17.0")
+  expect(pkg.dependencies["@raycast/api"]).toBe("^2.17.1")
   expect(pkg.widgets).toContainEqual({
     name: "sunrise-sunset",
     title: "Sunrise & Sunset",
