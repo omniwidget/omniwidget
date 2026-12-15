@@ -32,7 +32,7 @@ public indirect enum Node: Decodable, Sendable {
     case raster(Node)
     case text(String, style: String, tone: Tone)
     case stat(label: String, value: String, delta: String?, tone: Tone)
-    case gauge(label: String?, value: Double, tone: Tone)
+    case gauge(label: String?, value: Double, variant: String, tone: Tone)
     case chart(kind: String, label: String?, points: [Double?])
     case list([ListItem])
     case image(src: String, alt: String?)
@@ -43,7 +43,7 @@ public indirect enum Node: Decodable, Sendable {
 
     enum K: String, CodingKey {
         case _tag, direction, gap, align, justify, children, of, text, style, tone, label, value, delta
-        case kind, points, items, src, alt, action, spans, marker, labels, html
+        case kind, points, items, src, alt, action, spans, marker, labels, html, variant
     }
 
     public init(from d: Decoder) throws {
@@ -62,7 +62,8 @@ public indirect enum Node: Decodable, Sendable {
         case "Stat": self = .stat(label: try c.decode(String.self, forKey: .label), value: try c.decode(String.self, forKey: .value),
                                   delta: try c.decodeIfPresent(String.self, forKey: .delta), tone: tone())
         case "Gauge": self = .gauge(label: try c.decodeIfPresent(String.self, forKey: .label),
-                                    value: try c.decode(Double.self, forKey: .value), tone: tone())
+                                    value: try c.decode(Double.self, forKey: .value),
+                                    variant: try c.decodeIfPresent(String.self, forKey: .variant) ?? "bar", tone: tone())
         case "Chart": self = .chart(kind: try c.decode(String.self, forKey: .kind), label: try c.decodeIfPresent(String.self, forKey: .label),
                                     points: try c.decode([Double?].self, forKey: .points))
         case "List": self = .list(try c.decode([ListItem].self, forKey: .items))

@@ -41,11 +41,14 @@ const node = (n: Ir.Node): string => {
     case "Stat":
       return `<div class="ow-stat"><div class="ow-caption ow-tone-muted">${esc(n.label)}</div><div class="ow-title ow-tone-${n.tone ?? "default"}">${esc(n.value)}</div>${n.delta ? `<div class="ow-caption">${esc(n.delta)}</div>` : ""}</div>`
     case "Gauge":
-      return `<div class="ow-gauge">${n.label ? `<div class="ow-caption ow-tone-muted">${esc(n.label)}</div>` : ""}<div class="ow-track"><div class="ow-fill ow-tone-${n.tone ?? "default"}" style="width:${pct(n.value)}"></div></div></div>`
+      return n.variant === "ring"
+        ? `<div class="ow-gauge ow-ring"><div class="ow-ring-dial"><svg viewBox="0 0 44 44"><circle class="ow-ring-track" cx="22" cy="22" r="19.5"/><circle class="ow-ring-fill ow-tone-${n.tone ?? "default"}" cx="22" cy="22" r="19.5" pathLength="100" stroke-dasharray="${(n.value * 100).toFixed(2)} 100"/></svg><span>${Math.round(n.value * 100)}%</span></div>${n.label ? `<div class="ow-caption ow-tone-muted">${esc(n.label)}</div>` : ""}</div>`
+        : `<div class="ow-gauge">${n.label ? `<div class="ow-caption ow-tone-muted">${esc(n.label)}</div>` : ""}<div class="ow-track"><div class="ow-fill ow-tone-${n.tone ?? "default"}" style="width:${pct(n.value)}"></div></div></div>`
     case "Chart": {
       const values = n.points.filter((p): p is number => p !== null)
-      const max = Math.max(1, ...values)
-      const min = Math.min(0, ...values)
+      // Bars stand on zero; a line fills the height between its extremes.
+      const max = n.kind === "line" && values.length ? Math.max(...values) : Math.max(1, ...values)
+      const min = n.kind === "line" && values.length ? Math.min(...values) : Math.min(0, ...values)
       const step = 100 / Math.max(1, n.points.length - 1)
       const y = (v: number) => 30 - ((v - min) / (max - min || 1)) * 28 - 1
       const body = n.kind === "line"
@@ -103,13 +106,24 @@ export const CSS = `
 .ow-range-labels{position:relative;height:18px;margin-top:5px;font-size:12px;color:color-mix(in srgb,var(--fg) 68%,transparent)}
 .ow-range-labels span{position:absolute;transform:translateX(-50%);white-space:nowrap}
 .ow-list{display:flex;flex-direction:column;gap:9px}
-.ow-item{display:grid;grid-template-columns:1.1fr 1.3fr auto;gap:8px;align-items:baseline;font-size:14px}
+.ow-item{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1.3fr) auto;gap:8px;align-items:baseline;font-size:14px}
+.ow-item>div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 .ow-item-title{font-weight:600}.ow-item-sub{color:color-mix(in srgb,var(--fg) 68%,transparent)}.ow-item-acc{font-weight:600;text-align:right}
+.ow-row>.ow-row,.ow-row>.ow-badge,.ow-row>.ow-button,.ow-row>.ow-ring{flex-shrink:0}
+.ow-col:not(.ow-align-center):not(.ow-align-end)>.ow-badge,.ow-col:not(.ow-align-center):not(.ow-align-end)>.ow-button{align-self:flex-start}
+.ow-row>.ow-gauge:not(.ow-ring),.ow-row>.ow-chart,.ow-row>.ow-range,.ow-row>.ow-list{flex:1 1 0;min-width:0}
+.ow-ring{display:flex;flex-direction:column;align-items:center;gap:4px}
+.ow-ring-dial{position:relative;width:44px;height:44px}
+.ow-ring-dial svg{width:44px;height:44px;display:block;transform:rotate(-90deg)}
+.ow-ring-dial circle{fill:none;stroke-width:5}
+.ow-ring-track{stroke:color-mix(in srgb,var(--fg) 16%,transparent)}
+.ow-ring-fill{stroke:currentColor;stroke-linecap:round}
+.ow-ring-dial span{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:600;font-variant-numeric:tabular-nums}
 .ow-track{height:8px;border-radius:4px;background:color-mix(in srgb,var(--fg) 16%,transparent);overflow:hidden}
 .ow-fill{height:100%;background:currentColor}
 .ow-chart{margin:0}.ow-chart svg{width:100%;height:40px;display:block}
-.ow-badge{display:inline-block;padding:1px 7px;border-radius:999px;font-size:12px;font-weight:600;background:color-mix(in srgb,currentColor 14%,transparent)}
-.ow-button{font:inherit;font-weight:600;border:0;border-radius:999px;padding:5px 12px;background:color-mix(in srgb,var(--fg) 12%,transparent);color:var(--fg);cursor:pointer}
+.ow-badge{display:inline-block;white-space:nowrap;padding:1px 7px;border-radius:999px;font-size:12px;font-weight:600;background:color-mix(in srgb,currentColor 14%,transparent)}
+.ow-button{white-space:nowrap;font:inherit;font-weight:600;border:0;border-radius:999px;padding:5px 12px;background:color-mix(in srgb,var(--fg) 12%,transparent);color:var(--fg);cursor:pointer}
 .ow-image{max-width:100%;border-radius:10px}
 .ow-stat{display:flex;flex-direction:column}
 `

@@ -2,6 +2,11 @@
   "name": "@omniwidget/widget-sun",
   "private": true,
   "type": "module",
-  "exports": { ".": "./src/widget.ts" },
-  "dependencies": { "@omniwidget/core": "workspace:*" }
+  "exports": {
+    ".": "./src/widget.ts",
+    "./solar": "./src/solar.ts"
+  },
+  "dependencies": {
+    "@omniwidget/core": "workspace:*"
+  }
 }

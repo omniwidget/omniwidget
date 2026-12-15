@@ -1,0 +1,16 @@
+{
+  "name": "@omniwidget/widgets",
+  "private": true,
+  "type": "module",
+  "exports": { ".": "./src/index.ts" },
+  "dependencies": {
+    "@omniwidget/core": "workspace:*",
+    "@omniwidget/widget-countdown": "workspace:*",
+    "@omniwidget/widget-github-prs": "workspace:*",
+    "@omniwidget/widget-habits": "workspace:*",
+    "@omniwidget/widget-sun": "workspace:*",
+    "@omniwidget/widget-system": "workspace:*",
+    "@omniwidget/widget-weather": "workspace:*",
+    "@omniwidget/widget-world-clocks": "workspace:*"
+  }
+}

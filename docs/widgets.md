@@ -1,0 +1,248 @@
+# Widget catalog
+
+Every widget that ships with omniwidget. Each is a workspace package under
+`widgets/<name>` with a settings Schema, a real loader, per-size views,
+fictional `sample` data and tests. All of them are listed in one registry:
+
+```ts
+import { widgets, byId } from "@omniwidget/widgets"     // packages/widgets
+
+for (const w of widgets) Source.render(w, w.sample, "medium")
+```
+
+The registry is safe to bundle for a browser: loaders that need a shell or the
+file system import Bun's platform layer lazily, when they first run.
+
+Render them all, every size, through the web and SwiftUI renderers:
+
+```sh
+bun scripts/render.ts out --sample        # sample data: out/gallery.html + out/<id>-<size>-swiftui.png
+bun scripts/render.ts out --only weather  # run the real loader for one widget
+```
+
+Without `--sample`, loaders run for real, so the system, github-prs and habits
+renders contain your machine's data and your PRs. Don't publish those. A
+loader that fails falls back to its sample.
+
+| Widget | Shows | Data source | Runs in | Sizes |
+|---|---|---|---|---|
+| [Sunrise & Sunset](#sunrise--sunset) | next sun event, day bar, daylight | solar maths | anywhere | S M L |
+| [Weather](#weather) | conditions, high/low, hourly chart, rain chance | Open-Meteo HTTP API | anywhere | S M L |
+| [World Clocks](#world-clocks) | time, day offset, day/night in 2–4 cities | `Intl` + solar maths | anywhere | S M L |
+| [Countdown](#countdown) | days to dates, progress since a start | settings only | anywhere | S M L |
+| [System](#system) | CPU, memory, disk, battery | `top`, `vm_stat`, `sysctl`, `df`, `pmset` | macOS | S M L |
+| [GitHub PRs](#github-prs) | PRs to review, your PRs, CI and review state | `gh api graphql` | Bun + `gh` | S M L |
+| [Habits](#habits) | today's habits, streaks, last 14 days | a local JSON file | Bun | S M L |
+
+Between them they use every IR node except `Image` and `Html` (see the gaps
+below; `Raster` only comes from lowering), all three actions, both gauge variants and both chart kinds.
+
+## Sunrise & Sunset
+
+`@omniwidget/widget-sun` — the dogfood widget; see
+[Writing a widget](writing-a-widget.md) and the
+[dogfood log](dogfood-sunrise-sunset.md).
+
+## Weather
+
+`@omniwidget/widget-weather` · refresh 15 min · sky-coloured background that
+follows the conditions (day, night, rain, snow, overcast).
+
+- **Small**: place, temperature, condition, high and low.
+- **Medium**: adds the chance of rain in the next 12 hours and a line chart of
+  the temperature over the next 12 hours.
+- **Large**: adds feels-like, wind and humidity, a 24-hour temperature line,
+  a 24-hour bar chart of the chance of rain, and a list of the coming hours.
+
+| Setting | Type | Default |
+|---|---|---|
+| `place` | non-empty string (label only) | `"Lisbon"` |
+| `latitude`, `longitude` | degrees | 38.72, −9.14 |
+| `units` | `"celsius"` \| `"fahrenheit"` (wind follows: km/h or mph) | `"celsius"` |
+
+Data: `GET https://api.open-meteo.com/v1/forecast` with `current`, `hourly`,
+`daily`, `timezone=auto` and `timeformat=unixtime`, through Effect's
+`HttpClient` with `FetchHttpClient` and decoded with a Schema. Free and keyless.
+Coordinates are rounded to two decimals (about 1 km) before they're sent.
+Conditions come from WMO weather codes.
+
+## World Clocks
+
+`@omniwidget/widget-world-clocks` · refresh 1 min · near-black, like a clock
+app. Pure: no I/O.
+
+- **Small**: three cities, time with AM/PM, name, ☀︎/☾ and Today/Tomorrow/Yesterday.
+- **Medium**: up to three cities side by side, each with a day bar (daylight
+  span, marker at the local time); four cities as a 2×2 grid without bars.
+- **Large**: every city with the full offset ("Tomorrow, +14h") and a day bar.
+
+| Setting | Type | Default |
+|---|---|---|
+| `homeTimeZone` | `"local"` or an IANA zone; offsets are relative to it | `"local"` |
+| `cities` | 2–4 of `{ name, timeZone, latitude?, longitude? }` | San Francisco, London, Bengaluru, Tokyo |
+| `hour12` | boolean | `true` |
+
+With coordinates the day bar uses real sunrise and sunset (the sun widget's
+solar maths, imported from `@omniwidget/widget-sun/solar`); without them it
+assumes 6 AM – 6 PM. Time zones are validated when settings are decoded.
+
+## Countdown
+
+`@omniwidget/widget-countdown` · refresh 5 min · warm paper colours. Pure.
+
+- **Small**: the next event, days left (hours when it's under a day and a
+  half), a progress bar from its start date, the date.
+- **Medium**: adds a badge ("83% there", amber within a week) and a **Help me
+  plan** button.
+- **Large**: adds the start and end labels on the bar and a list of the other
+  events with their countdowns.
+
+The button is a `Prompt` action: "Help me plan what's left before *Q4 board
+review* on *Fri, Dec 18, 2026* (3 days to go)." Hosts with an agent send it
+as a chat message.
+
+| Setting | Type | Default |
+|---|---|---|
+| `events` | 1–6 of `{ name, date, start? }`, dates as `2027-03-14` or `2027-03-14T09:30` | five sample events |
+| `timeZone` | `"local"` or an IANA zone; dates are wall-clock time there | `"local"` |
+
+Events without `start` have no progress bar. Past events sort last and read
+"3 days ago".
+
+## System
+
+`@omniwidget/widget-system` · refresh 1 min · light graphite. **macOS only.**
+
+- **Small**: four ring gauges — CPU, memory, disk, battery.
+- **Medium**: adds the macOS version, uptime, a memory-pressure badge and a
+  line with load, free disk space and battery time.
+- **Large**: rings plus stats: CPU (user/sys), load (1/5/15 min), swap,
+  memory used of total, disk free of total, battery charge and time left.
+
+Gauges turn amber at 75% and red at 90%; the battery ring is green while
+charging and red at 20% or less.
+
+| Setting | Type | Default |
+|---|---|---|
+| `volume` | path whose volume `df` reports | `"/System/Volumes/Data"` (where your files live on APFS) |
+| `showBattery` | boolean | `true` |
+
+Data, run concurrently through Effect's `ChildProcessSpawner` (Bun's
+implementation, loaded lazily):
+
+| Figure | Command |
+|---|---|
+| CPU | `top -l 2 -n 0 -s 1` (second sample; takes about 1 s) |
+| memory used | `vm_stat`: anonymous − purgeable + wired + compressed pages |
+| memory total, cores, load, pressure, swap, uptime | `sysctl -n hw.memsize hw.ncpu vm.loadavg kern.memorystatus_vm_pressure_level vm.swapusage kern.boottime` |
+| disk | `df -k <volume>` |
+| battery | `pmset -g batt` (absent on desktops → no battery ring) |
+| OS | `sw_vers -productVersion` |
+
+## GitHub PRs
+
+`@omniwidget/widget-github-prs` · refresh 5 min · GitHub's light colours.
+**Needs the `gh` CLI, signed in** (`gh auth login`); it uses that account and
+keeps no token.
+
+- **Small**: counts of PRs to review and your open PRs, the most urgent badge
+  (failing CI, changes requested, ready to merge or all clear) and a
+  **Review** link.
+- **Medium**: the review requests, newest first, each with CI state (✓ ● ✗).
+- **Large**: review requests and your PRs (CI and review state), badges for
+  failing / needs changes / ready, and an **All PRs** link.
+
+Every list item opens its PR (`OpenUrl`).
+
+| Setting | Type | Default |
+|---|---|---|
+| `repos` | `owner/name` filters; empty means all | `[]` |
+| `includeDrafts` | boolean | `false` |
+| `limit` | 1–20 per list | 5 |
+
+Data: one `gh api graphql` call with two searches
+(`review-requested:@me` and `author:@me`, both `is:pr is:open archived:false
+sort:updated-desc`), reading `reviewDecision` and the last commit's
+`statusCheckRollup`. `gh search prs` can't return CI or review state, so the
+widget uses GraphQL.
+
+## Habits
+
+`@omniwidget/widget-habits` · refresh 5 min · soft green. Needs Bun (reads a
+file).
+
+- **Small**: a ring for today's progress, your best current streak, the next
+  habit to do.
+- **Medium**: the ring and a list of habits with streaks and ✓ / ○ for today.
+- **Large**: adds a bar chart of habits done on each of the last 14 days, your
+  best-ever streak and an **Edit habits** button.
+
+The button is a `Run` action, `open -t '<file>'` (hosts must ask before
+running commands).
+
+| Setting | Type | Default |
+|---|---|---|
+| `file` | path; `~/` is your home folder | `"~/.config/omniwidget/habits.json"` |
+| `timeZone` | `"local"` or an IANA zone; decides what "today" is | `"local"` |
+
+The file, written by you or an agent:
+
+```json
+{ "habits": [
+  { "name": "Read 20 pages", "icon": "📚", "done": ["2026-12-14", "2026-12-15"] },
+  { "name": "Stretch", "done": ["2026-12-15"] }
+] }
+```
+
+A streak counts consecutive days up to today, or up to yesterday while today
+isn't done yet. A missing or malformed file is an error the host can show.
+
+## Gaps found
+
+What building these widgets showed about the IR, dialect and renderers.
+
+### Fixed in the renderers (no IR change)
+
+| Problem | Fix |
+|---|---|
+| SwiftUI gauges drew as a yellow "unavailable" box: `ImageRenderer` can't draw `ProgressView` | gauges drawn with shapes |
+| `Gauge.variant: "ring"` was in the IR but neither renderer drew it (and `IR.swift` didn't decode it) | 44 pt ring with the percentage inside, label below, in both; `variant` decoded in Swift |
+| Line charts were scaled from zero, so 10°–15° was a flat line at the top | line charts scale between their extremes; bars still stand on zero |
+| In SwiftUI every horizontal stack filled the width, so a time row next to a city name drifted to the middle | rows hug their content unless `justify` is `between`/`end` |
+| On the web, gauges, charts and ranges inside a row collapsed to zero width; nested rows and badges got squeezed | greedy and fixed-size children in rows, matching SwiftUI |
+| On the web, list cells wrapped (SwiftUI truncates) and badges in columns stretched to full width | cells truncate; badges and buttons in columns hug their content |
+
+### Still missing
+
+- **List layout is one fixed grid** (title · subtitle · accessory, in
+  1.1 : 1.3 : auto columns). Fine for the sun's day list; PR titles get cut to
+  a few words. A list item with the subtitle *under* the title (the common
+  mobile layout) would need an IR field (e.g. `List.layout: "columns" |
+  "stacked"`).
+- **No badges or tones inside list items.** CI state is shown as ✓ ● ✗ text
+  in the accessory; a `tone` on the accessory, or a badge, would read better.
+- **`icon` on list items isn't drawn** by either renderer, so the widgets
+  put emoji in the title instead.
+- **Images**: SwiftUI draws a placeholder for every `Image`, so no widget uses
+  one (weather uses emoji, not icons; PRs show no avatars). Needs image
+  loading (data URLs and files at least) in the Swift renderer.
+- **`Html`** isn't used either: SwiftUI shows a placeholder until hosts
+  snapshot it. An analog clock face for World Clocks is the obvious candidate.
+- **Charts have no axes or reference points.** The temperature line carries
+  its range in the label ("10° – 15°"); a high/low marker or a "now" line
+  would help.
+- **Fixed tone colours.** `accent`, `warning`, `danger` are tuned for light
+  backgrounds; on dark widgets (World Clocks, Weather at night) they'd lack
+  contrast, so those widgets avoid tones. Tones could be derived from the
+  appearance, like `muted` is.
+- **Grids.** A 2×2 layout is two rows of two; the web spreads the cells with
+  `justify: between` while SwiftUI gives them equal widths. Equal-width columns
+  aren't expressible.
+- **Loader context.** `WidgetSource.load` must not require services, so
+  widgets that shell out provide Bun's platform layer themselves (lazily, so
+  the registry still bundles for a browser). A `requires` field, or loaders
+  that take an environment, would let a host supply its own spawner or file
+  system, and say up front where a widget can run.
+- **Interactivity.** Checking off a habit, or snoozing a countdown, needs
+  widget actions that write back — the same local-state question as the
+  sun widget's paging.

@@ -1,0 +1,7 @@
+{
+  "name": "@omniwidget/widget-weather",
+  "private": true,
+  "type": "module",
+  "exports": { ".": "./src/widget.ts" },
+  "dependencies": { "@omniwidget/core": "workspace:*" }
+}
