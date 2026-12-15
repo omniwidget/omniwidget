@@ -6,6 +6,7 @@
       "name": "omniwidget",
       "dependencies": {
         "@omniwidget/core": "workspace:*",
+        "@omniwidget/daemon": "workspace:*",
         "@omniwidget/web": "workspace:*",
         "@omniwidget/widget-sun": "workspace:*",
       },
@@ -23,6 +24,17 @@
     "packages/core": {
       "name": "@omniwidget/core",
     },
+    "packages/daemon": {
+      "name": "@omniwidget/daemon",
+      "bin": {
+        "widgetd": "./src/main.ts",
+      },
+      "dependencies": {
+        "@omniwidget/core": "workspace:*",
+        "@omniwidget/web": "workspace:*",
+        "@omniwidget/widget-sun": "workspace:*",
+      },
+    },
     "packages/web": {
       "name": "@omniwidget/web",
       "dependencies": {
@@ -38,6 +50,8 @@
   },
   "packages": {
     "@omniwidget/core": ["@omniwidget/core@workspace:packages/core"],
+
+    "@omniwidget/daemon": ["@omniwidget/daemon@workspace:packages/daemon"],
 
     "@omniwidget/web": ["@omniwidget/web@workspace:packages/web"],
 

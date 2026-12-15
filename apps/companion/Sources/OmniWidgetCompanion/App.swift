@@ -1,0 +1,58 @@
+// The menu bar extra: every instance with show/hide, the panel level, and
+// the data folder.
+import AppKit
+import SwiftUI
+
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        NSApp.setActivationPolicy(.accessory)
+        MainActor.assumeIsolated { AppModel.shared.start() }
+    }
+}
+
+struct CompanionApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
+
+    var body: some Scene {
+        MenuBarExtra("omniwidget", systemImage: "square.grid.2x2") {
+            MenuContent(model: .shared)
+        }
+    }
+}
+
+struct MenuContent: View {
+    @ObservedObject var model: AppModel
+
+    var body: some View {
+        if model.fileMissing {
+            Text("No instances.json yet — start widgetd")
+        }
+        ForEach(model.instances) { instance in
+            InstanceToggle(instance: instance, model: model)
+        }
+        if !model.instances.isEmpty {
+            Button("Show All") { model.showAll() }
+        }
+        Divider()
+        Picker("Widgets Sit", selection: Binding(get: { model.panelLevel }, set: { model.setPanelLevel($0) })) {
+            Text("On the Desktop").tag(PanelLevel.desktop)
+            Text("Above Windows").tag(PanelLevel.floating)
+        }
+        Button("Open Data Folder") { NSWorkspace.shared.open(DataDir.url) }
+        Button("Reload") { model.reloadInstances(); model.reloadWidgets() }.keyboardShortcut("r")
+        Divider()
+        Button("Quit omniwidget") { NSApp.terminate(nil) }.keyboardShortcut("q")
+    }
+}
+
+struct InstanceToggle: View {
+    @ObservedObject var instance: InstanceModel
+    let model: AppModel
+
+    var body: some View {
+        Toggle("\(instance.title) · \(instance.config.size)", isOn: Binding(
+            get: { instance.config.hidden != true },
+            set: { model.setHidden(instance.id, !$0) }
+        ))
+    }
+}
