@@ -15,7 +15,7 @@
 import { homedir } from "node:os"
 import { join } from "node:path"
 import { Config, Context, Duration, Effect, FiberMap, Layer, Option, Predicate, Ref, Schedule, Schema, Semaphore, Stream } from "effect"
-import { Ir, Source } from "@omniwidget/core"
+import { Ir, Platform, Source } from "@omniwidget/core"
 import { CSS, render } from "@omniwidget/web"
 import { Files } from "./Files.ts"
 import { defaultInstances, type Instance, InstancesJson } from "./Instances.ts"
@@ -75,9 +75,13 @@ export class Daemon extends Context.Service<Daemon, {
       /** Instance id → key of what it's running (widget, size, settings). */
       const state = yield* Ref.make(new Map<string, string>())
       const lock = yield* Semaphore.make(1)
+      /** The platform loaders run on, captured once: whoever builds this layer chooses it. */
+      const platform = yield* Effect.context<Platform.Services>()
 
       const refreshOnce = Effect.fnUntraced(function*(inst: Instance, source: AnySource) {
-        const widget = yield* Source.build(source, inst.size, mergeSettings(source, inst.settings))
+        const widget = yield* Source.build(source, inst.size, mergeSettings(source, inst.settings)).pipe(
+          Effect.provideContext(platform)
+        )
         yield* files.writeAtomic(p.html(inst.id), webPage(widget))
         yield* files.writeAtomic(p.json(inst.id), JSON.stringify(encodeWidget(widget), null, 2) + "\n")
         yield* Effect.logDebug(`refreshed ${inst.id}`)
@@ -166,5 +170,5 @@ export const layerNoDeps = Watcher.pipe(Layer.provideMerge(Daemon.layerNoDeps))
 
 /** The production daemon. */
 export const layer = layerNoDeps.pipe(
-  Layer.provide([Files.layer, Sources.layer, DataDir.layer])
+  Layer.provide([Files.layer, Sources.layer, DataDir.layer, Platform.layer])
 )

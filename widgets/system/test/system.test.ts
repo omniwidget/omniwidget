@@ -3,6 +3,10 @@ import { Effect, Schema } from "effect"
 import { Ir, Source } from "@omniwidget/core"
 import { parseDf, parsePmset, parseSysctl, parseTopCpu, parseVmStat } from "../src/stats.ts"
 import { batteryNote, cpuUsed, diskUsed, memUsed, SystemWidget } from "../src/widget.ts"
+import { Platform } from "@omniwidget/core"
+/** Provides the platform for the current runtime (Bun under `bun test`). */
+const runPromise = <A, E>(effect: Effect.Effect<A, E, Platform.Services>) =>
+  Effect.runPromise(Effect.provide(effect, Platform.layer))
 
 // Captured shapes of the macOS tools' output, with made-up numbers.
 const TOP = `Processes: 612 total, 3 running, 609 sleeping, 3021 threads
@@ -82,12 +86,12 @@ test("every size renders to a valid widget with ring gauges", () => {
 })
 
 test("invalid settings are rejected", async () => {
-  const r = await Effect.runPromise(Effect.result(Source.build(SystemWidget, "small", { volume: "", showBattery: true })))
+  const r = await runPromise(Effect.result(Source.build(SystemWidget, "small", { volume: "", showBattery: true })))
   expect(r._tag).toBe("Failure")
 })
 
 test.skipIf(process.platform !== "darwin" || !process.env.OW_LIVE)("live loader (OW_LIVE=1)", async () => {
-  const d = await Effect.runPromise(SystemWidget.load(SystemWidget.defaults))
+  const d = await runPromise(SystemWidget.load(SystemWidget.defaults))
   expect(d.cores).toBeGreaterThan(0)
   expect(d.memory.total).toBeGreaterThan(0)
 })

@@ -2,6 +2,10 @@ import { expect, test } from "bun:test"
 import { Effect, Schema } from "effect"
 import { Ir, Source } from "@omniwidget/core"
 import { ci, decodeResponse, fromResponse, GithubPrsWidget, review, searches } from "../src/widget.ts"
+import { Platform } from "@omniwidget/core"
+/** Provides the platform for the current runtime (Bun under `bun test`). */
+const runPromise = <A, E>(effect: Effect.Effect<A, E, Platform.Services>) =>
+  Effect.runPromise(Effect.provide(effect, Platform.layer))
 
 // Shape of `gh api graphql` output for QUERY, with fictional data.
 const node = (n: number, state: string | null, decision: string | null) => ({
@@ -22,7 +26,7 @@ const RESPONSE = JSON.stringify({
 })
 
 test("parses gh output, dropping non-PR nodes", async () => {
-  const d = fromResponse(await Effect.runPromise(decodeResponse(RESPONSE)))
+  const d = fromResponse(await runPromise(decodeResponse(RESPONSE)))
   expect(d.toReview.total).toBe(12)
   expect(d.toReview.items.map((p) => p.number)).toEqual([1, 2])
   expect(d.toReview.items[1]).toMatchObject({ author: "ghost", ci: "none", review: "none" })
@@ -30,7 +34,7 @@ test("parses gh output, dropping non-PR nodes", async () => {
 })
 
 test("rejects output that isn't the expected shape", async () => {
-  const r = await Effect.runPromise(Effect.result(decodeResponse(`{"errors":[{"message":"Bad credentials"}]}`)))
+  const r = await runPromise(Effect.result(decodeResponse(`{"errors":[{"message":"Bad credentials"}]}`)))
   expect(r._tag).toBe("Failure")
 })
 
@@ -68,7 +72,7 @@ test("titles are escaped", () => {
 
 test("invalid settings are rejected", async () => {
   for (const s of [{ repos: ["not a repo"], includeDrafts: false, limit: 5 }, { repos: [], includeDrafts: false, limit: 0 }]) {
-    const r = await Effect.runPromise(Effect.result(Source.build(GithubPrsWidget, "small", s)))
+    const r = await runPromise(Effect.result(Source.build(GithubPrsWidget, "small", s)))
     expect(r._tag).toBe("Failure")
   }
 })

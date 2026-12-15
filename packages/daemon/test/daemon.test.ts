@@ -4,7 +4,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Clock, Effect, Layer, Logger, Schema, type Scope } from "effect"
 import { TestClock } from "effect/testing"
-import { Adapters, Ir, type Source } from "@omniwidget/core"
+import { Adapters, Ir, type Source, Platform } from "@omniwidget/core"
 import { Daemon, DataDir, Files, type InstancesFile, paths, Sources, sources, Watcher } from "../src/index.ts"
 
 let dir = ""
@@ -52,7 +52,7 @@ const run = <A, E>(
     effect.pipe(
       Effect.provide(
         Daemon.layerNoDeps.pipe(
-          Layer.provideMerge(Layer.mergeAll(Files.layer, Sources.layerWith(list), DataDir.layerWith(dir)))
+          Layer.provideMerge(Layer.mergeAll(Files.layer, Sources.layerWith(list), DataDir.layerWith(dir), Platform.layer))
         )
       ),
       Effect.provide(options.testClock === false ? quiet : Layer.merge(TestClock.layer(), quiet)),

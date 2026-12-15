@@ -4,7 +4,7 @@
  * Uses Effect's HttpClient with fetch, so the loader also runs in a browser.
  */
 import { Effect, Schema } from "effect"
-import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http"
+import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http"
 import { Adapters, type Ir, type Source } from "@omniwidget/core"
 
 export const Settings = Schema.Struct({
@@ -127,7 +127,7 @@ export const load = Effect.fnUntraced(function*(settings: Settings) {
     Effect.mapError((cause) => new Adapters.AdapterError({ adapter: "weather", message: "Could not load the forecast from Open-Meteo", cause }))
   )
   return fromForecast(settings, forecast)
-}, Effect.provide(FetchHttpClient.layer))
+})
 
 // ── views ──────────────────────────────────────────────────────────────────
 

@@ -9,7 +9,7 @@
  */
 import { Action, ActionPanel, Icon, Widget } from "@raycast/api"
 import { type ReactNode, useCallback, useEffect, useState } from "react"
-import { type Loaded, loadCard, type RaycastAction } from "@omniwidget/raycast"
+import { type Loaded, loadCard, nodePlatform, type RaycastAction } from "@omniwidget/raycast"
 import type { Ir, Source } from "@omniwidget/core"
 
 const actionNodes = (actions: ReadonlyArray<RaycastAction>): Array<ReactNode> =>
@@ -35,7 +35,7 @@ export function OmniWidget<Config, Data>(props: {
   const reload = useCallback(async () => {
     setIsLoading(true)
     try {
-      setLoaded(await loadCard(source, size))
+      setLoaded(await loadCard(source, size, undefined, nodePlatform))
     } finally {
       setIsLoading(false)
     }

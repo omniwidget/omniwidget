@@ -8,10 +8,12 @@
  *             shown where its loader can't run (a browser, CI)
  *
  * `build` turns a source into the IR for one size; output adapters take it
- * from there.
+ * from there. It needs `Platform.Services`: provide `Platform.layer` (picks
+ * Bun, Node or browser at first use) or a host's own platform layer.
  */
 import { Effect, Schema } from "effect"
 import { AdapterError } from "./Adapters.ts"
+import type { Services } from "./Platform.ts"
 import { parse } from "./HtmlDialect.ts"
 import { type Size, Widget } from "./Ir.ts"
 
@@ -23,7 +25,8 @@ export interface WidgetSource<Config, Data> {
   readonly refresh?: number
   readonly config: Schema.Codec<Config, any>
   readonly defaults: Config
-  readonly load: (config: Config) => Effect.Effect<Data, AdapterError>
+  /** May use any platform service; the host provides them (see Platform.ts). */
+  readonly load: (config: Config) => Effect.Effect<Data, AdapterError, Services>
   readonly view: (data: Data, size: Size) => string
   readonly sample?: Data
 }

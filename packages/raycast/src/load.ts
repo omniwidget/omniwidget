@@ -5,8 +5,8 @@
  *
  * Returns a Promise so the generated React component doesn't need Effect.
  */
-import { Cause, Effect } from "effect"
-import { type Ir, Source } from "@omniwidget/core"
+import { Cause, Effect, type Layer } from "effect"
+import { type Ir, Platform, Source } from "@omniwidget/core"
 import { type RaycastCard, toRaycast } from "./mapping.ts"
 
 export interface Loaded {
@@ -20,7 +20,7 @@ export const loadCardEffect = <Config, Data>(
   source: Source.WidgetSource<Config, Data>,
   size: Ir.Size,
   settings?: unknown
-): Effect.Effect<Loaded> =>
+): Effect.Effect<Loaded, never, Platform.Services> =>
   Source.build(source, size, settings ?? source.defaults).pipe(
     Effect.map((widget): Loaded => ({ card: toRaycast(widget), from: "live" })),
     Effect.catchCause((cause) => {
@@ -39,5 +39,10 @@ export const loadCardEffect = <Config, Data>(
     })
   )
 
-export const loadCard = <Config, Data>(source: Source.WidgetSource<Config, Data>, size: Ir.Size, settings?: unknown) =>
-  Effect.runPromise(loadCardEffect(source, size, settings))
+/** `platform` defaults to just-in-time detection; bundled hosts pass their own (see node.ts). */
+export const loadCard = <Config, Data>(
+  source: Source.WidgetSource<Config, Data>,
+  size: Ir.Size,
+  settings?: unknown,
+  platform: Layer.Layer<Platform.Services> = Platform.layer
+) => Effect.runPromise(Effect.provide(loadCardEffect(source, size, settings), platform))

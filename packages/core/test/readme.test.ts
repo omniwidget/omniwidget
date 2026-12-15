@@ -2,6 +2,10 @@
 import { expect, test } from "bun:test"
 import { Effect, Schema } from "effect"
 import * as Source from "../src/Source.ts"
+import * as Platform from "../src/Platform.ts"
+/** Provides the platform for the current runtime (Bun under `bun test`). */
+const runPromise = <A, E>(effect: Effect.Effect<A, E, Platform.Services>) =>
+  Effect.runPromise(Effect.provide(effect, Platform.layer))
 
 const Uptime: Source.WidgetSource<{ host: string }, { up: number }> = {
   id: "uptime",
@@ -20,7 +24,7 @@ const Uptime: Source.WidgetSource<{ host: string }, { up: number }> = {
 }
 
 test("README example builds", async () => {
-  const w = await Effect.runPromise(Source.build(Uptime, "small"))
+  const w = await runPromise(Source.build(Uptime, "small"))
   expect(w.root._tag === "Stack" && w.root.children.map((n) => n._tag)).toEqual(["Text", "Text", "Gauge"])
   expect(w.appearance?.background).toBe("#0f172a")
 })

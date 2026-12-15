@@ -3,6 +3,10 @@ import { tmpdir } from "node:os"
 import { Clock, Effect, Schema } from "effect"
 import { Ir, Source } from "@omniwidget/core"
 import { HabitsWidget, shellQuote, streaks, summarize } from "../src/widget.ts"
+import { Platform } from "@omniwidget/core"
+/** Provides the platform for the current runtime (Bun under `bun test`). */
+const runPromise = <A, E>(effect: Effect.Effect<A, E, Platform.Services>) =>
+  Effect.runPromise(Effect.provide(effect, Platform.layer))
 
 const NOW = Date.parse("2026-12-15T15:13:00Z")
 const fixed = (ms: number): Clock.Clock => ({
@@ -42,7 +46,7 @@ test("loads a habits file and builds every size", async () => {
   const path = `${tmpdir()}/omniwidget-habits-${process.pid}.json`
   await Bun.write(path, JSON.stringify({ habits: [{ name: "Read", icon: "📚", done: ["2026-12-14", "2026-12-15"] }, { name: "Run", done: [] }] }))
   for (const size of HabitsWidget.sizes) {
-    const w = await Effect.runPromise(
+    const w = await runPromise(
       Source.build(HabitsWidget, size, { file: path, timeZone: "America/New_York" }).pipe(Effect.provideService(Clock.Clock, fixed(NOW)))
     )
     expect(() => Schema.decodeUnknownSync(Ir.Widget)(Schema.encodeSync(Ir.Widget)(w))).not.toThrow()
@@ -59,7 +63,7 @@ test("a missing or malformed file is an error, not a crash", async () => {
   const bad = `${tmpdir()}/omniwidget-habits-bad-${process.pid}.json`
   await Bun.write(bad, `{"habits":[{"name":"x","done":["yesterday"]}]}`)
   for (const file of ["/nonexistent/habits.json", bad]) {
-    const r = await Effect.runPromise(Effect.result(HabitsWidget.load({ file, timeZone: "local" })))
+    const r = await runPromise(Effect.result(HabitsWidget.load({ file, timeZone: "local" })))
     expect(r._tag).toBe("Failure")
   }
 })
@@ -73,7 +77,7 @@ test("sample renders every size", () => {
 
 test("invalid settings are rejected", async () => {
   for (const s of [{ file: "", timeZone: "local" }, { file: "/x.json", timeZone: "Moon/Base" }]) {
-    const r = await Effect.runPromise(Effect.result(Source.build(HabitsWidget, "small", s)))
+    const r = await runPromise(Effect.result(Source.build(HabitsWidget, "small", s)))
     expect(r._tag).toBe("Failure")
   }
 })

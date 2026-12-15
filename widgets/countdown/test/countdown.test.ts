@@ -2,6 +2,10 @@ import { expect, test } from "bun:test"
 import { Clock, Effect, Schema } from "effect"
 import { Ir, Source } from "@omniwidget/core"
 import { CountdownWidget, daysUntil, order, progress, remaining, toInstant } from "../src/widget.ts"
+import { Platform } from "@omniwidget/core"
+/** Provides the platform for the current runtime (Bun under `bun test`). */
+const runPromise = <A, E>(effect: Effect.Effect<A, E, Platform.Services>) =>
+  Effect.runPromise(Effect.provide(effect, Platform.layer))
 
 const NOW = Date.parse("2026-12-15T15:13:00Z")
 const TZ = "America/New_York"
@@ -51,7 +55,7 @@ test("upcoming first, soonest first; past last", () => {
 
 test("every size builds, and the plan button sends a prompt", async () => {
   for (const size of CountdownWidget.sizes) {
-    const w = await Effect.runPromise(
+    const w = await runPromise(
       Source.build(CountdownWidget, size, { ...CountdownWidget.defaults, timeZone: TZ }).pipe(Effect.provideService(Clock.Clock, fixed(NOW)))
     )
     expect(() => Schema.decodeUnknownSync(Ir.Widget)(Schema.encodeSync(Ir.Widget)(w))).not.toThrow()
@@ -77,7 +81,7 @@ test("invalid settings are rejected", async () => {
     { events: [{ name: "x", date: "next tuesday" }], timeZone: "local" },
     { events: [{ name: "x", date: "2027-01-01" }], timeZone: "Atlantis/Central" }
   ]) {
-    const r = await Effect.runPromise(Effect.result(Source.build(CountdownWidget, "small", settings)))
+    const r = await runPromise(Effect.result(Source.build(CountdownWidget, "small", settings)))
     expect(r._tag).toBe("Failure")
   }
 })

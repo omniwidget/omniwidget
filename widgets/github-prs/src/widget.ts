@@ -5,7 +5,7 @@
  */
 import { Effect, Schema } from "effect"
 import { Adapters, type Ir, type Source } from "@omniwidget/core"
-import { platform, run } from "./shell.ts"
+import { run } from "./shell.ts"
 
 export const Settings = Schema.Struct({
   /** Only these repositories ("owner/name"); empty means all. */
@@ -112,7 +112,7 @@ export const load = Effect.fnUntraced(function*(settings: Settings) {
     "-f", `toReview=${q.toReview}`,
     "-f", `mine=${q.mine}`,
     "-F", `first=${settings.limit}`
-  ]).pipe(Effect.provide(platform))
+  ])
   const response = yield* decodeResponse(json).pipe(
     Effect.mapError((cause) => new Adapters.AdapterError({ adapter: "github-prs", message: "Unexpected response from gh api graphql", cause }))
   )

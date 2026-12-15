@@ -5,7 +5,7 @@
  */
 import { Clock, Effect, Schema } from "effect"
 import type { Ir, Source } from "@omniwidget/core"
-import { platform, run } from "./shell.ts"
+import { run } from "./shell.ts"
 import { type Battery, parseDf, parsePmset, parseSysctl, parseTopCpu, parseVmStat, type Pressure } from "./stats.ts"
 
 export const Settings = Schema.Struct({
@@ -41,7 +41,7 @@ export const load = Effect.fnUntraced(function*(settings: Settings) {
     df: sh("df", "-k", settings.volume),
     batt: settings.showBattery ? sh("pmset", "-g", "batt") : Effect.succeed(""),
     os: sh("sw_vers", "-productVersion")
-  }, { concurrency: "unbounded" }).pipe(Effect.provide(platform))
+  }, { concurrency: "unbounded" })
   const sys = parseSysctl(out.sysctl.trim(), now)
   const battery = parsePmset(out.batt)
   return {

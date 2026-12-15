@@ -2,6 +2,10 @@ import { expect, test } from "bun:test"
 import { Effect, Schema } from "effect"
 import { Ir, Source } from "@omniwidget/core"
 import { condition, Forecast, forecastUrl, fromForecast, palette, WeatherWidget } from "../src/widget.ts"
+import { Platform } from "@omniwidget/core"
+/** Provides the platform for the current runtime (Bun under `bun test`). */
+const runPromise = <A, E>(effect: Effect.Effect<A, E, Platform.Services>) =>
+  Effect.runPromise(Effect.provide(effect, Platform.layer))
 
 const settings = { place: "Testville", latitude: 38.72339, longitude: -9.13919, units: "celsius" as const }
 const T0 = Date.parse("2026-12-15T14:00:00Z") / 1000
@@ -65,12 +69,12 @@ test("every size renders to a valid widget; medium and large chart the temperatu
 
 test("invalid settings are rejected", async () => {
   for (const s of [{ ...settings, units: "kelvin" }, { ...settings, latitude: 120 }, { ...settings, place: "" }]) {
-    const r = await Effect.runPromise(Effect.result(Source.build(WeatherWidget, "small", s)))
+    const r = await runPromise(Effect.result(Source.build(WeatherWidget, "small", s)))
     expect(r._tag).toBe("Failure")
   }
 })
 
 test.skipIf(!process.env.OW_LIVE)("live loader (OW_LIVE=1)", async () => {
-  const d = await Effect.runPromise(WeatherWidget.load(WeatherWidget.defaults))
+  const d = await runPromise(WeatherWidget.load(WeatherWidget.defaults))
   expect(d.hourly.length).toBeGreaterThan(12)
 })

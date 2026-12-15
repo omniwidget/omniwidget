@@ -9,7 +9,6 @@
  */
 import { Clock, Config, DateTime, Effect, FileSystem, Option, Schema } from "effect"
 import { Adapters, type Ir, type Source } from "@omniwidget/core"
-import { platform } from "./platform.ts"
 
 export const Settings = Schema.Struct({
   /** Path to the habits file; a leading "~/" is your home folder. */
@@ -100,7 +99,6 @@ export const load = Effect.fnUntraced(function*(settings: Settings) {
   return summarize(file, localDay(now, timeZone), path)
 }, (effect, settings) =>
   effect.pipe(
-    Effect.provide(platform),
     Effect.mapError((cause) => new Adapters.AdapterError({ adapter: "habits", message: `Could not read habits from ${settings.file}`, cause }))
   ))
 

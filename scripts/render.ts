@@ -13,7 +13,7 @@
  * renders then contain this machine's data. Don't publish those.
  */
 import { Effect, Schema } from "effect"
-import { Ir, Source } from "@omniwidget/core"
+import { Ir, Source, Platform } from "@omniwidget/core"
 import { type AnyWidgetSource, widgets } from "@omniwidget/widgets"
 import { CSS, render } from "@omniwidget/web"
 
@@ -73,4 +73,4 @@ ${sections.join("\n")}`)
   yield* Effect.log(`wrote ${out}/gallery.html and ${pngs.length} SwiftUI PNGs`)
 })
 
-Effect.runPromise(program)
+Effect.runPromise(program.pipe(Effect.provide(Platform.layer)))
