@@ -1,0 +1,26 @@
+// Shared build settings for Omniwidget.app and OmniwidgetWidgets.appex.
+// Machine-specific values (your Team ID, signing identity, bundle id) go in
+// Local.xcconfig, which is gitignored: copy Local.xcconfig.example.
+
+// Bundle ids: the app, and the widget extension inside it.
+OMNIWIDGET_BUNDLE_ID = dev.omniwidget.app
+OMNIWIDGET_WIDGETS_BUNDLE_ID = $(OMNIWIDGET_BUNDLE_ID).widgets
+
+// Signing: an "Apple Development" certificate, no provisioning profile. On
+// macOS an App Group named "<TEAMID>.<anything>" needs no profile and no
+// registration in the developer portal.
+DEVELOPMENT_TEAM =
+CODE_SIGN_STYLE = Manual
+CODE_SIGN_IDENTITY = Apple Development
+PROVISIONING_PROFILE_SPECIFIER =
+
+// The App Group the app mirrors widgetd's data dir into and the sandboxed
+// extension reads from: ~/Library/Group Containers/$(OMNIWIDGET_APP_GROUP)/
+OMNIWIDGET_APP_GROUP = $(DEVELOPMENT_TEAM).dev.omniwidget
+
+MACOSX_DEPLOYMENT_TARGET = 14.0
+SWIFT_VERSION = 5.0
+MARKETING_VERSION = 0.1.0
+CURRENT_PROJECT_VERSION = 1
+
+#include? "Local.xcconfig"

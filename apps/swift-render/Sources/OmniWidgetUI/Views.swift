@@ -1,5 +1,6 @@
 // SwiftUI output adapter: draws the omniwidget IR with native views. The same
-// views back the companion app and a WidgetKit extension.
+// views back owrender, the companion app and the WidgetKit extension
+// (apps/macos), which uses `WidgetView(doc, hosted: true)`.
 import SwiftUI
 
 public let widgetSizes: [String: CGSize] = [
@@ -26,20 +27,57 @@ extension EnvironmentValues {
     }
 }
 
+public extension WidgetDocument {
+    /// `appearance.background`, or the default light tile colour.
+    var backgroundColor: Color { Color(hex: appearance?.background) ?? Color(white: 0.96) }
+    /// `appearance.foreground`, or `.primary`.
+    var foregroundColor: Color { Color(hex: appearance?.foreground) ?? .primary }
+}
+
+/// Lets a host make `Button` nodes and list items interactive: it gets each
+/// action and the drawn content, and returns the view to show (a `Link`, a
+/// `Button(intent:)`, …). Without one, actions are drawn but inert.
+public struct ActionWrapper: Sendable {
+    public let wrap: @MainActor @Sendable (Action, AnyView) -> AnyView
+    public init(_ wrap: @escaping @MainActor @Sendable (Action, AnyView) -> AnyView) { self.wrap = wrap }
+}
+
+private struct ActionWrapperKey: EnvironmentKey { static let defaultValue: ActionWrapper? = nil }
+public extension EnvironmentValues {
+    var owActionWrapper: ActionWrapper? {
+        get { self[ActionWrapperKey.self] }
+        set { self[ActionWrapperKey.self] = newValue }
+    }
+}
+
 public struct WidgetView: View {
     let widget: WidgetDocument
-    public init(_ widget: WidgetDocument) { self.widget = widget }
+    let hosted: Bool
+    /// `hosted: false` (default) draws a complete tile: the size's fixed frame,
+    /// 16 pt padding and the rounded background. `hosted: true` draws only the
+    /// content, filling whatever frame the host gives it — for WidgetKit, which
+    /// supplies the frame, content margins and container background itself.
+    public init(_ widget: WidgetDocument, hosted: Bool = false) {
+        self.widget = widget
+        self.hosted = hosted
+    }
 
     public var body: some View {
-        let size = widgetSizes[widget.size] ?? widgetSizes["medium"]!
-        let fg = Color(hex: widget.appearance?.foreground) ?? .primary
-        let bg = Color(hex: widget.appearance?.background) ?? Color(white: 0.96)
-        NodeView(node: widget.root, fill: true)
-            .padding(16)
-            .frame(width: size.width, height: size.height, alignment: .topLeading)
-            .background(bg, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-            .foregroundStyle(fg)
-            .environment(\.owForeground, fg)
+        let fg = widget.foregroundColor
+        if hosted {
+            NodeView(node: widget.root, fill: true)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .foregroundStyle(fg)
+                .environment(\.owForeground, fg)
+        } else {
+            let size = widgetSizes[widget.size] ?? widgetSizes["medium"]!
+            NodeView(node: widget.root, fill: true)
+                .padding(16)
+                .frame(width: size.width, height: size.height, alignment: .topLeading)
+                .background(widget.backgroundColor, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                .foregroundStyle(fg)
+                .environment(\.owForeground, fg)
+        }
     }
 }
 
@@ -47,6 +85,12 @@ struct NodeView: View {
     let node: Node
     var fill = false
     @Environment(\.owForeground) private var fg
+    @Environment(\.owActionWrapper) private var actionWrapper
+
+    @ViewBuilder
+    func actionable(_ action: Action?, _ content: some View) -> some View {
+        if let action, let actionWrapper { actionWrapper.wrap(action, AnyView(content)) } else { content }
+    }
 
     func toneColor(_ t: Tone) -> Color {
         switch t {
@@ -116,13 +160,13 @@ struct NodeView: View {
         case let .list(items):
             VStack(spacing: 9) {
                 ForEach(Array(items.enumerated()), id: \.offset) { _, item in
-                    HStack(alignment: .firstTextBaseline) {
+                    actionable(item.action, HStack(alignment: .firstTextBaseline) {
                         Text(item.title).fontWeight(.semibold).frame(maxWidth: .infinity, alignment: .leading)
                         Text(item.subtitle ?? "").foregroundStyle(toneColor(.muted)).frame(maxWidth: .infinity, alignment: .leading)
                         Text(item.accessory ?? "").fontWeight(.semibold)
                     }
                     .font(.system(size: 14).monospacedDigit())
-                    .lineLimit(1)
+                    .lineLimit(1))
                 }
             }
         case let .image(_, alt):
@@ -130,9 +174,9 @@ struct NodeView: View {
         case let .badge(label, tone):
             Text(label).font(.system(size: 12, weight: .semibold)).padding(.horizontal, 7).padding(.vertical, 1)
                 .background(toneColor(tone).opacity(0.14), in: Capsule()).foregroundStyle(toneColor(tone))
-        case let .button(label, _):
-            Text(label).font(.system(size: 15, weight: .semibold)).padding(.horizontal, 12).padding(.vertical, 5)
-                .background(fg.opacity(0.12), in: Capsule())
+        case let .button(label, action):
+            actionable(action, Text(label).font(.system(size: 15, weight: .semibold)).padding(.horizontal, 12).padding(.vertical, 5)
+                .background(fg.opacity(0.12), in: Capsule()))
         case let .range(spans, marker, labels):
             RangeView(spans: spans, marker: marker, labels: labels)
         case .html:

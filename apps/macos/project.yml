@@ -1,0 +1,62 @@
+# XcodeGen spec for the macOS host app + WidgetKit extension.
+#   cd apps/macos && xcodegen generate   (or ./build.sh, which also builds)
+# The generated Omniwidget.xcodeproj is gitignored.
+name: Omniwidget
+options:
+  bundleIdPrefix: dev.omniwidget
+  deploymentTarget:
+    macOS: "14.0"
+  createIntermediateGroups: true
+configFiles:
+  Debug: Base.xcconfig
+  Release: Base.xcconfig
+packages:
+  swift-render:
+    path: ../swift-render
+targets:
+  Omniwidget:
+    type: application
+    platform: macOS
+    sources:
+      # The companion app, shared with `swift build` in apps/companion. Its
+      # main.swift is replaced by App/main.swift (same modes, plus the mirror).
+      - path: ../companion/Sources/OmniWidgetCompanion
+        excludes: [main.swift]
+      - path: App
+      - path: Shared
+    dependencies:
+      - package: swift-render
+        product: OmniWidgetUI
+      - target: OmniwidgetWidgets
+        embed: true
+        codeSign: true
+    settings:
+      base:
+        PRODUCT_NAME: Omniwidget
+        PRODUCT_BUNDLE_IDENTIFIER: $(OMNIWIDGET_BUNDLE_ID)
+        INFOPLIST_FILE: App/Info.plist
+        CODE_SIGN_ENTITLEMENTS: App/Omniwidget.entitlements
+        ENABLE_HARDENED_RUNTIME: YES
+        GENERATE_INFOPLIST_FILE: NO
+        ASSETCATALOG_COMPILER_APPICON_NAME: ""
+  OmniwidgetWidgets:
+    type: app-extension
+    platform: macOS
+    sources:
+      - path: Widgets
+      - path: Shared
+    dependencies:
+      - package: swift-render
+        product: OmniWidgetUI
+      - sdk: WidgetKit.framework
+      - sdk: SwiftUI.framework
+    settings:
+      base:
+        PRODUCT_NAME: OmniwidgetWidgets
+        PRODUCT_BUNDLE_IDENTIFIER: $(OMNIWIDGET_WIDGETS_BUNDLE_ID)
+        INFOPLIST_FILE: Widgets/Info.plist
+        CODE_SIGN_ENTITLEMENTS: Widgets/OmniwidgetWidgets.entitlements
+        ENABLE_HARDENED_RUNTIME: YES
+        GENERATE_INFOPLIST_FILE: NO
+        SKIP_INSTALL: YES
+        LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/../Frameworks @executable_path/../../../../Frameworks"

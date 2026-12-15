@@ -5,3 +5,6 @@ out
 .build
 site/dist
 .claude/
+apps/macos/Local.xcconfig
+apps/macos/Omniwidget.xcodeproj
+apps/macos/build
