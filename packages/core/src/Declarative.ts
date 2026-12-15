@@ -171,6 +171,24 @@ export interface McpCall {
   readonly timeout: Duration.Duration
 }
 
+/**
+ * An MCP server that needs the user to sign in (OAuth) before it can be
+ * called. Callers fail with an `AdapterError` whose `cause` is this; the
+ * source's state becomes `needs-login` and the widget shows how to sign in.
+ */
+export class NeedsLogin extends Schema.TaggedError<NeedsLogin>()("NeedsLogin", {
+  server: Schema.String,
+  message: Schema.String
+}) {}
+
+/** Whether a failure (an `AdapterError` from an `McpCaller`) means "sign in first". */
+export const needsLoginOf = (error: unknown): NeedsLogin | undefined =>
+  error instanceof NeedsLogin
+    ? error
+    : error instanceof AdapterError && error.cause instanceof NeedsLogin
+    ? error.cause
+    : undefined
+
 /** Calls a tool on a configured MCP server and returns its result as JSON. */
 export type McpCaller = (call: McpCall) => Effect.Effect<unknown, AdapterError>
 
@@ -184,7 +202,7 @@ export interface Runtime {
 /** Runs nothing that needs approval. For previews and tests. */
 export const httpOnly: Runtime = { isApproved: () => false }
 
-export type State = "ok" | "error" | "needs-approval"
+export type State = "ok" | "error" | "needs-approval" | "needs-login"
 
 export interface Loaded {
   /** Data name → selected value. Missing for sources that didn't load. */
@@ -192,6 +210,8 @@ export interface Loaded {
   readonly status: Readonly<Record<string, { readonly state: State; readonly message?: string }>>
   /** Specs that didn't run because they need approval. */
   readonly pending: ReadonlyArray<GatedSpec>
+  /** MCP servers that need the user to sign in (sources in state `needs-login`). */
+  readonly needsLogin?: ReadonlyArray<string>
   /** When the load ran (ms since the epoch); `relative` counts from here. */
   readonly now: number
   /** True for sample data. */
@@ -267,31 +287,48 @@ export const load = Effect.fnUntraced(function*(specs: ReadonlyArray<DataSpec>, 
     | { readonly spec: DataSpec; readonly state: "ok"; readonly value: unknown }
     | { readonly spec: DataSpec; readonly state: "error"; readonly message: string }
     | { readonly spec: GatedSpec; readonly state: "needs-approval" }
+    | { readonly spec: McpSpec; readonly state: "needs-login"; readonly message: string }
   const results = yield* Effect.forEach(specs, (spec): Effect.Effect<Result, never, Services> => {
     if (requiresApproval(spec) && !runtime.isApproved(spec)) {
       return Effect.succeed({ spec, state: "needs-approval" })
     }
     return run(spec, runtime).pipe(
       Effect.map((value): Result => ({ spec, state: "ok", value })),
-      Effect.catch((error) => Effect.succeed<Result>({ spec, state: "error", message: error.message }))
+      Effect.catch((error) => {
+        const login = spec.source === "mcp" ? needsLoginOf(error) : undefined
+        return Effect.succeed<Result>(
+          login && spec.source === "mcp"
+            ? { spec, state: "needs-login", message: login.message }
+            : { spec, state: "error", message: error.message }
+        )
+      })
     )
   }, { concurrency: "unbounded" })
   const values: Record<string, unknown> = {}
   const status: Record<string, { state: State; message?: string }> = {}
   const pending: Array<GatedSpec> = []
+  const needsLogin = new Set<string>()
   for (const r of results) {
     if (r.state === "ok") values[r.spec.name] = r.value
     if (r.state === "needs-approval") pending.push(r.spec)
-    status[r.spec.name] = r.state === "error" ? { state: "error", message: r.message } : { state: r.state }
+    if (r.state === "needs-login") needsLogin.add(r.spec.server)
+    status[r.spec.name] = r.state === "error" || r.state === "needs-login" ? { state: r.state, message: r.message } : { state: r.state }
   }
-  const ran = results.filter((r) => r.state !== "needs-approval")
+  // Waiting for the user (approval, sign-in) isn't a failed load: the widget says what it waits for.
+  const ran = results.filter((r) => r.state !== "needs-approval" && r.state !== "needs-login")
   if (ran.length > 0 && ran.every((r) => r.state === "error")) {
     return yield* new AdapterError({
       adapter: "ow-data",
       message: results.flatMap((r) => (r.state === "error" ? [`${r.spec.name}: ${r.message}`] : [])).join("; ")
     })
   }
-  const loaded: Loaded = { values, status, pending, now: yield* Clock.currentTimeMillis }
+  const loaded: Loaded = {
+    values,
+    status,
+    pending,
+    ...(needsLogin.size > 0 ? { needsLogin: [...needsLogin].sort() } : {}),
+    now: yield* Clock.currentTimeMillis
+  }
   return loaded
 })
 
@@ -321,7 +358,18 @@ export const approvalView = (title: string, pending: ReadonlyArray<GatedSpec>, i
   </div>
 </ow-widget>`
 
-/** The template's scope: data names, plus `$now` and `$status` (name → ok | error | needs-approval). */
+/** What a widget shows while an MCP server it reads needs the user to sign in. */
+export const loginView = (title: string, servers: ReadonlyArray<string>): string =>
+  `<ow-widget title="${esc(title)}">
+  <div data-gap="6">
+    <h3>${esc(title || "Widget")}</h3>
+    <div data-direction="horizontal"><mark data-tone="warning">Needs login</mark></div>
+    <ul>${servers.map((s) => `<li>MCP server ${esc(s)}</li>`).join("")}</ul>
+    <small data-tone="muted">Sign in with: ${servers.map((s) => `widgetd login ${esc(s)}`).join(", ")}</small>
+  </div>
+</ow-widget>`
+
+/** The template's scope: data names, plus `$now` and `$status` (name → ok | error | needs-approval | needs-login). */
 export const scope = (data: Loaded): Record<string, unknown> => ({
   ...data.values,
   $now: data.now,
@@ -329,7 +377,11 @@ export const scope = (data: Loaded): Record<string, unknown> => ({
 })
 
 export const view = (html: string, title: string, id?: string) => (data: Loaded): string =>
-  data.pending.length > 0 ? approvalView(title, data.pending, id) : renderTemplate(html, scope(data), { now: data.now })
+  data.pending.length > 0
+    ? approvalView(title, data.pending, id)
+    : data.needsLogin !== undefined && data.needsLogin.length > 0
+    ? loginView(title, data.needsLogin)
+    : renderTemplate(html, scope(data), { now: data.now })
 
 /** Renders a (possibly partial) template with its samples: what chat previews show while the agent writes. */
 export const preview = (html: string, id = "widget"): Widget => {

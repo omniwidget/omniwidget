@@ -3,6 +3,7 @@ import { ConfigProvider, Effect, Layer, Schema } from "effect"
 import { McpTest } from "effect/ai"
 import { BunFileSystem } from "@effect/platform-bun"
 import { Declarative, HtmlDialect, Ir } from "@omniwidget/core"
+import { McpSchema } from "effect/ai"
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -24,14 +25,20 @@ afterAll(() => {
   rmSync(dataDir, { recursive: true, force: true })
 })
 
-/** Runs `f` against a fresh in-memory client of the real server registrations. */
-const withClient = <A, E>(f: (client: McpTest.Client) => Effect.Effect<A, E>) =>
+/** What an MCP Apps host advertises. */
+const UI_CAPABILITIES = new McpSchema.ClientCapabilities({
+  extensions: { "io.modelcontextprotocol/ui": { mimeTypes: [PREVIEW_MIME_TYPE] } }
+})
+
+/** Runs `f` against a fresh in-memory client of the real server registrations (an MCP Apps host unless `ui: false`). */
+const withClient = <A, E>(f: (client: McpTest.Client) => Effect.Effect<A, E>, options?: { readonly ui?: boolean }) =>
   Effect.runPromise(
     Effect.gen(function*() {
       const client = yield* McpTest.makeClient(Registrations.pipe(Layer.provide(BunFileSystem.layer), Layer.provide(config)), {
         protocols: PROTOCOLS,
         name: "omniwidget",
-        version: "test"
+        version: "test",
+        ...(options?.ui === false ? {} : { clientCapabilities: UI_CAPABILITIES })
       })
       return yield* f(client)
     }).pipe(Effect.scoped)
@@ -64,6 +71,10 @@ describe("tools", () => {
     for (const name of ["create_widget", "update_widget", "get_widget"]) {
       expect(byName.get(name)?._meta).toEqual({ ui: { resourceUri: PREVIEW_URI } })
     }
+    // Tool visibility (MCP Apps): the preview never calls these.
+    expect(byName.get("approval_status")?._meta).toEqual({ ui: { visibility: ["model"] } })
+    expect(byName.get("widget_guide")?._meta).toEqual({ ui: { visibility: ["model"] } })
+    expect(byName.get("list_widgets")?._meta).toBeUndefined()
     const create = byName.get("create_widget")!
     expect(create.inputSchema.required).toEqual(["title", "html"])
     expect(byName.get("delete_widget")?.annotations?.destructiveHint).toBe(true)
@@ -221,7 +232,46 @@ describe("guide", () => {
   })
 })
 
+describe("MCP Apps capability", () => {
+  test("clients without the UI extension get the same tools without _meta.ui, and calls still work", async () => {
+    const { tools, created } = await withClient((c) =>
+      Effect.gen(function*() {
+        const tools = yield* c.listTools()
+        const created = yield* c.callTool({ name: "create_widget", arguments: { title: "Plain", html: SAMPLE, show: false } })
+        return { tools, created }
+      }), { ui: false })
+    expect(tools.tools.map((t) => t.name).sort()).toEqual(
+      ["approval_status", "create_widget", "delete_widget", "get_widget", "hide_widget", "list_widgets", "show_widget", "update_widget", "widget_guide"]
+    )
+    for (const tool of tools.tools) expect(JSON.stringify(tool._meta ?? {})).not.toContain("ui")
+    expect(tools.tools.find((t) => t.name === "create_widget")?.inputSchema.required).toEqual(["title", "html"])
+    expect(created.isError).toBeFalsy()
+    expect(textOf(created)).toContain(`Created widget "Plain"`)
+    // Invalid arguments are still rejected by the tool's schema.
+    const bad = await withClient((c) => Effect.exit(c.callTool({ name: "get_widget", arguments: { id: "Not An Id" } })), { ui: false })
+    expect(String(bad)).toMatch(/Expected|pattern|isError|InvalidParams/)
+  })
+})
+
 describe("preview resource", () => {
+  test("declares _meta.ui on the resources/list entry and on the content; imageDomains become csp.resourceDomains", async () => {
+    const resources = await withClient((c) => c.listResources())
+    expect(resources.resources.find((r) => r.uri === PREVIEW_URI)?._meta).toEqual({ ui: { prefersBorder: false } })
+    await Bun.write(join(dataDir, "settings.json"), JSON.stringify({ imageDomains: ["https://images.example.com", "javascript:alert(1)"] }))
+    try {
+      const read = await withClient((c) => c.readResource({ uri: PREVIEW_URI }))
+      expect((read.contents[0] as { _meta?: unknown })._meta).toEqual({
+        ui: { prefersBorder: false, csp: { resourceDomains: ["https://images.example.com"] } }
+      })
+      const listed = await withClient((c) => c.listResources())
+      expect(listed.resources.find((r) => r.uri === PREVIEW_URI)?._meta).toEqual({
+        ui: { prefersBorder: false, csp: { resourceDomains: ["https://images.example.com"] } }
+      })
+    } finally {
+      rmSync(join(dataDir, "settings.json"), { force: true })
+    }
+  })
+
   test("is served as an MCP App with the protocol handlers inlined", async () => {
     const resources = await withClient((c) => c.listResources())
     expect(resources.resources.find((r) => r.uri === PREVIEW_URI)?.mimeType).toBe(PREVIEW_MIME_TYPE)

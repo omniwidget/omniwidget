@@ -7,6 +7,7 @@ import { join } from "node:path"
 import { Effect, Option, Schema } from "effect"
 import { Ir } from "@omniwidget/core"
 import type { Files } from "./Files.ts"
+import { withLock } from "./Lock.ts"
 
 /** Instance ids become file names, so keep them path-safe. */
 export const InstanceId = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._-]*$/))
@@ -24,7 +25,13 @@ export const Instance = Schema.Struct({
   position: Schema.optionalKey(Position),
   hidden: Schema.optionalKey(Schema.Boolean),
   /** `auto` draws natively unless the widget contains `Html` nodes. */
-  renderer: Schema.optionalKey(Schema.Literals(["auto", "native", "web"]))
+  renderer: Schema.optionalKey(Schema.Literals(["auto", "native", "web"])),
+  /**
+   * Whether the MCP server may show this instance's shell/mcp data to the
+   * agent (`get_widget`). Overrides `shareDataWithAgent` in settings.json;
+   * only the user sets it (the MCP server never writes it).
+   */
+  shareDataWithAgent: Schema.optionalKey(Schema.Boolean)
 })
 export type Instance = typeof Instance.Type
 
@@ -65,27 +72,42 @@ export const autoPosition = (count: number): { x: number; y: number } => ({
   y: 60 + (count % 6) * 30
 })
 
+export const instancesPath = (dataDir: string) => join(dataDir, "instances.json")
+
 /**
- * Read-modify-write of `instances.json` that keeps unknown keys. `edit` gets
- * the instances as loose objects and returns the new list. A missing file
- * starts empty (no default sun widgets). The result is validated before it's
- * written, so a bad edit never reaches widgetd or the app.
+ * Runs `effect` holding `<dataDir>/instances.json.lock` (see Lock.ts): every
+ * writer of instances.json — the MCP server, widgetd, the companion app —
+ * takes it for its read-modify-write, so concurrent edits don't lose updates.
  */
-export const editInstances = Effect.fnUntraced(function*<A>(
+export const withInstancesLock = <A, E, R>(dataDir: string, effect: Effect.Effect<A, E, R>) =>
+  withLock(instancesPath(dataDir), effect)
+
+/**
+ * Read-modify-write of `instances.json` that keeps unknown keys, under the
+ * instances lock. `edit` gets the instances as loose objects and returns the
+ * new list. A missing file starts empty (no default sun widgets). The result
+ * is validated before it's written (atomically), so a bad edit never reaches
+ * widgetd or the app.
+ */
+export const editInstances = <A>(
   files: Files["Service"],
   dataDir: string,
   edit: (instances: ReadonlyArray<Loose>) => { readonly instances: ReadonlyArray<Loose>; readonly result: A }
-) {
-  const path = join(dataDir, "instances.json")
-  const text = yield* files.read(path)
-  const top: Loose = Option.isSome(text) ? yield* Schema.decodeUnknownEffect(LooseFile)(text.value) : { panelLevel: "desktop" }
-  const current = yield* Schema.decodeUnknownEffect(LooseInstances)(top.instances ?? [])
-  const { instances, result } = edit(current)
-  const next = { ...top, instances }
-  yield* Schema.decodeUnknownEffect(InstancesFile)(next)
-  yield* files.writeAtomic(path, JSON.stringify(next, null, 2) + "\n")
-  return result
-})
+) =>
+  withInstancesLock(
+    dataDir,
+    Effect.gen(function*() {
+      const path = instancesPath(dataDir)
+      const text = yield* files.read(path)
+      const top: Loose = Option.isSome(text) ? yield* Schema.decodeUnknownEffect(LooseFile)(text.value) : { panelLevel: "desktop" }
+      const current = yield* Schema.decodeUnknownEffect(LooseInstances)(top.instances ?? [])
+      const { instances, result } = edit(current)
+      const next = { ...top, instances }
+      yield* Schema.decodeUnknownEffect(InstancesFile)(next)
+      yield* files.writeAtomic(path, JSON.stringify(next, null, 2) + "\n")
+      return result
+    })
+  )
 
 /**
  * Shows widget `widget` as instance `id`: adds it (at `position` or the next
