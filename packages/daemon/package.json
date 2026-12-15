@@ -1,0 +1,12 @@
+{
+  "name": "@omniwidget/daemon",
+  "private": true,
+  "type": "module",
+  "exports": { ".": "./src/index.ts" },
+  "bin": { "widgetd": "./src/main.ts" },
+  "dependencies": {
+    "@omniwidget/core": "workspace:*",
+    "@omniwidget/web": "workspace:*",
+    "@omniwidget/widget-sun": "workspace:*"
+  }
+}
