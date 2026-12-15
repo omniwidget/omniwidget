@@ -1,0 +1,11 @@
+{
+  "name": "@omniwidget/widget-now-playing",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/widget.ts"
+  },
+  "dependencies": {
+    "@omniwidget/core": "workspace:*"
+  }
+}

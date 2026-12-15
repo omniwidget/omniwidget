@@ -1,0 +1,43 @@
++-o AppleDeviceManagementHIDEventService  <class AppleDeviceManagementHIDEventService, id 0x100000a01, registered, matched, active, busy 0 (0 ms), retain 7>
+    {
+      "LowBatteryNotificationPercentage" = 2
+      "PrimaryUsagePage" = 1
+      "BatteryFaultNotificationType" = "TPBatteryFault"
+      "HasBattery" = Yes
+      "VendorID" = 76
+      "Built-In" = No
+      "DeviceAddress" = "00-00-00-00-00-20"
+      "Product" = "Magic Keyboard"
+      "SerialNumber" = "XXXXXXXXXXXX"
+      "Transport" = "Bluetooth"
+      "ProductID" = 615
+      "PrimaryUsage" = 6
+      "BatteryPercent" = 82
+      "BatteryStatusFlags" = 3
+      "Manufacturer" = "Apple Inc."
+    }
+    
++-o AppleDeviceManagementHIDEventService  <class AppleDeviceManagementHIDEventService, id 0x100000a02, registered, matched, active, busy 0 (0 ms), retain 7>
+    {
+      "PrimaryUsagePage" = 1
+      "HasBattery" = Yes
+      "VendorID" = 76
+      "DeviceAddress" = "00-00-00-00-00-21"
+      "Product" = "Magic Mouse"
+      "Transport" = "Bluetooth"
+      "PrimaryUsage" = 2
+      "BatteryPercent" = 14
+      "BatteryStatusFlags" = 0
+    }
+    
++-o AppleDeviceManagementHIDEventService  <class AppleDeviceManagementHIDEventService, id 0x100000a03, registered, matched, active, busy 0 (0 ms), retain 7>
+    {
+      "PrimaryUsagePage" = 13
+      "VendorID" = 76
+      "DeviceAddress" = "00-00-00-00-00-12"
+      "Product" = "Game Controller"
+      "Transport" = "Bluetooth"
+      "BatteryPercent" = 40
+      "BatteryStatusFlags" = 0
+    }
+    

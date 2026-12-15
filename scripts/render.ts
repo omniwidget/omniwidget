@@ -9,8 +9,8 @@
  *             (loaders that fail fall back to the sample either way)
  *   --only    render just these widget ids
  *
- * Without --sample, loaders run for real: the system, github-prs and habits
- * renders then contain this machine's data. Don't publish those.
+ * Without --sample, loaders run for real: the system, batteries, now-playing,
+ * github-prs and habits renders then contain this machine's data. Don't publish those.
  */
 import { Effect, Schema } from "effect"
 import { Ir, Source, Platform } from "@omniwidget/core"

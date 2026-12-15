@@ -12,9 +12,11 @@
         "@omniwidget/mcp": "workspace:*",
         "@omniwidget/raycast": "workspace:*",
         "@omniwidget/web": "workspace:*",
+        "@omniwidget/widget-batteries": "workspace:*",
         "@omniwidget/widget-countdown": "workspace:*",
         "@omniwidget/widget-github-prs": "workspace:*",
         "@omniwidget/widget-habits": "workspace:*",
+        "@omniwidget/widget-now-playing": "workspace:*",
         "@omniwidget/widget-sun": "workspace:*",
         "@omniwidget/widget-system": "workspace:*",
         "@omniwidget/widget-weather": "workspace:*",
@@ -110,13 +112,21 @@
       "name": "@omniwidget/widgets",
       "dependencies": {
         "@omniwidget/core": "workspace:*",
+        "@omniwidget/widget-batteries": "workspace:*",
         "@omniwidget/widget-countdown": "workspace:*",
         "@omniwidget/widget-github-prs": "workspace:*",
         "@omniwidget/widget-habits": "workspace:*",
+        "@omniwidget/widget-now-playing": "workspace:*",
         "@omniwidget/widget-sun": "workspace:*",
         "@omniwidget/widget-system": "workspace:*",
         "@omniwidget/widget-weather": "workspace:*",
         "@omniwidget/widget-world-clocks": "workspace:*",
+      },
+    },
+    "widgets/batteries": {
+      "name": "@omniwidget/widget-batteries",
+      "dependencies": {
+        "@omniwidget/core": "workspace:*",
       },
     },
     "widgets/countdown": {
@@ -133,6 +143,12 @@
     },
     "widgets/habits": {
       "name": "@omniwidget/widget-habits",
+      "dependencies": {
+        "@omniwidget/core": "workspace:*",
+      },
+    },
+    "widgets/now-playing": {
+      "name": "@omniwidget/widget-now-playing",
       "dependencies": {
         "@omniwidget/core": "workspace:*",
       },
@@ -286,11 +302,15 @@
 
     "@omniwidget/web": ["@omniwidget/web@workspace:packages/web"],
 
+    "@omniwidget/widget-batteries": ["@omniwidget/widget-batteries@workspace:widgets/batteries"],
+
     "@omniwidget/widget-countdown": ["@omniwidget/widget-countdown@workspace:widgets/countdown"],
 
     "@omniwidget/widget-github-prs": ["@omniwidget/widget-github-prs@workspace:widgets/github-prs"],
 
     "@omniwidget/widget-habits": ["@omniwidget/widget-habits@workspace:widgets/habits"],
+
+    "@omniwidget/widget-now-playing": ["@omniwidget/widget-now-playing@workspace:widgets/now-playing"],
 
     "@omniwidget/widget-sun": ["@omniwidget/widget-sun@workspace:widgets/sun"],
 

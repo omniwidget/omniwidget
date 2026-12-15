@@ -5,9 +5,11 @@
   "exports": { ".": "./src/index.ts" },
   "dependencies": {
     "@omniwidget/core": "workspace:*",
+    "@omniwidget/widget-batteries": "workspace:*",
     "@omniwidget/widget-countdown": "workspace:*",
     "@omniwidget/widget-github-prs": "workspace:*",
     "@omniwidget/widget-habits": "workspace:*",
+    "@omniwidget/widget-now-playing": "workspace:*",
     "@omniwidget/widget-sun": "workspace:*",
     "@omniwidget/widget-system": "workspace:*",
     "@omniwidget/widget-weather": "workspace:*",

@@ -35,7 +35,9 @@ export const WIDGETS: ReadonlyArray<WidgetEntry> = [
   { module: "widgets/weather/src/widget.ts", export: "WeatherWidget", description: "Current weather, today's high and low and the coming hours (Open-Meteo)" },
   { module: "widgets/github-prs/src/widget.ts", export: "GithubPrsWidget", description: "Pull requests waiting for your review and your own open ones (gh CLI)" },
   { module: "widgets/countdown/src/widget.ts", export: "CountdownWidget", description: "Days left until the dates that matter, with progress" },
-  { module: "widgets/habits/src/widget.ts", export: "HabitsWidget", description: "Habit streaks and today's progress from a local file" }
+  { module: "widgets/habits/src/widget.ts", export: "HabitsWidget", description: "Habit streaks and today's progress from a local file" },
+  { module: "widgets/batteries/src/widget.ts", export: "BatteriesWidget", description: "Charge of this Mac, AirPods, keyboards, mice and controllers" },
+  { module: "widgets/now-playing/src/widget.ts", export: "NowPlayingWidget", description: "The track playing in Music or Spotify, with playback buttons" }
 ]
 
 export const REPO_ROOT = Path.resolve(import.meta.dir, "../../..")

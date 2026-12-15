@@ -8,9 +8,11 @@
  * `sample` data so galleries can show it where its loader can't run.
  */
 import type { Source } from "@omniwidget/core"
+import { BatteriesWidget } from "@omniwidget/widget-batteries"
 import { CountdownWidget } from "@omniwidget/widget-countdown"
 import { GithubPrsWidget } from "@omniwidget/widget-github-prs"
 import { HabitsWidget } from "@omniwidget/widget-habits"
+import { NowPlayingWidget } from "@omniwidget/widget-now-playing"
 import { SunWidget } from "@omniwidget/widget-sun"
 import { SystemWidget } from "@omniwidget/widget-system"
 import { WeatherWidget } from "@omniwidget/widget-weather"
@@ -25,6 +27,8 @@ export const widgets: ReadonlyArray<AnyWidgetSource> = [
   WorldClocksWidget,
   CountdownWidget,
   SystemWidget,
+  BatteriesWidget,
+  NowPlayingWidget,
   GithubPrsWidget,
   HabitsWidget
 ]
@@ -38,14 +42,18 @@ export const runsIn: Record<string, ReadonlyArray<"browser" | "bun" | "macos">> 
   "world-clocks": ["browser", "bun"],
   countdown: ["browser", "bun"],
   system: ["macos"],
+  batteries: ["macos"],
+  "now-playing": ["macos"],
   "github-prs": ["bun"],
   habits: ["bun"]
 }
 
 export {
+  BatteriesWidget,
   CountdownWidget,
   GithubPrsWidget,
   HabitsWidget,
+  NowPlayingWidget,
   SunWidget,
   SystemWidget,
   WeatherWidget,

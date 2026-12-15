@@ -9,8 +9,8 @@
 - TypeScript widget sources with settings, loaders, per-size views and samples
 - Platform services chosen just in time (Bun, Node, browser) so one loader runs
   in every host
-- Seven demo widgets: Sunrise & Sunset, weather, world clocks, countdown,
-  system, GitHub PRs, habits
+- Nine demo widgets: Sunrise & Sunset, weather, world clocks, countdown,
+  system, batteries, now playing, GitHub PRs, habits
 
 **Surfaces**
 - Chat: MCP server with live, streaming MCP Apps preview, tested against the
