@@ -7,10 +7,9 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { ELEMENTS, EXAMPLES, guide, TOPICS } from "../src/Guide.ts"
-import { buildPreview, PREVIEW_MIME_TYPE, PREVIEW_URI } from "../src/Preview.ts"
+import { PREVIEW_MIME_TYPE, PREVIEW_URI } from "../src/Preview.ts"
 import { PROTOCOLS, Registrations } from "../src/Server.ts"
 import { WidgetResult } from "../src/Tools.ts"
-import { hostPage } from "./host-harness.ts"
 
 const dataDir = mkdtempSync(join(tmpdir(), "omniwidget-mcp-"))
 const previousDataDir = process.env.OMNIWIDGET_DATA_DIR
@@ -230,62 +229,4 @@ describe("preview resource", () => {
     expect(content.text.match(/<\/script>/g)?.length).toBe(1)
     expect(content.text).toContain(".ow-widget{")
   })
-})
-
-const CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
-
-describe.skipIf(!existsSync(CHROME))("preview in a browser (headless Chrome as a fake MCP Apps host)", () => {
-  test("streams, renders, themes, maps actions, resizes and screenshots", async () => {
-    const preview = await Effect.runPromise(buildPreview)
-    const html = EXAMPLES[2]!.html
-    const resultWidget = Schema.encodeSync(Ir.Widget)(HtmlDialect.parse(html, "today-abc123"))
-    const dir = mkdtempSync(join(tmpdir(), "omniwidget-host-"))
-    const done = Promise.withResolvers<string>()
-    const server = Bun.serve({
-      port: 0,
-      routes: {
-        "/": new Response(hostPage(preview, { title: "Today", size: "large", html }, resultWidget), {
-          headers: { "content-type": "text/html" }
-        }),
-        "/done": { POST: async (req) => (done.resolve(await req.text()), new Response("ok")) }
-      }
-    })
-    const chrome = Bun.spawn([
-      CHROME,
-      "--headless=new",
-      "--disable-gpu",
-      "--no-first-run",
-      `--user-data-dir=${join(dir, "profile")}`,
-      server.url.href
-    ], { stdout: "ignore", stderr: "ignore" })
-    try {
-      const timer = setTimeout(() => done.reject(new Error("The preview did not finish in a browser within 30s")), 30_000)
-      const out = JSON.parse(await done.promise.finally(() => clearTimeout(timer)))
-
-      expect(out.received[0]).toBe("ui/initialize")
-      expect(out.initialize.protocolVersion).toBe("2026-01-26")
-      expect(out.initialize.appCapabilities.tools).toBeDefined()
-      expect(out.received).toContain("ui/notifications/initialized")
-      expect(out.initialTheme).toBe("dark")
-      expect(out.theme).toBe("light")
-      // The widget grows as the HTML streams in.
-      expect(out.frames.length).toBeGreaterThan(5)
-      expect(out.frames.at(-1)).toBeGreaterThan(out.frames.find((n: number) => n > 0))
-      expect(out.final).toContain("ow-size-large")
-      expect(out.final).toContain("Design review")
-      expect(out.messages).toEqual([{ role: "user", content: [{ type: "text", text: "Summarize the standup notes" }] }])
-      expect(out.links).toEqual(["https://calendar.example.com/e/42"])
-      expect(out.sizes.length).toBeGreaterThan(0)
-      expect(out.sizes.at(-1).width).toBeGreaterThanOrEqual(364)
-      expect(out.tools.result.tools[0].name).toBe("screenshot_widget")
-      expect(out.screenshot).toMatchObject({ mimeType: "image/png", png: true })
-      expect(out.screenshot.bytes).toBeGreaterThan(1000)
-      if (process.env.OMNIWIDGET_SCREENSHOT) await Bun.write(process.env.OMNIWIDGET_SCREENSHOT, Buffer.from(out.screenshot.data, "base64"))
-    } finally {
-      chrome.kill()
-      await chrome.exited
-      await server.stop(true)
-      rmSync(dir, { recursive: true, force: true })
-    }
-  }, 60_000)
 })

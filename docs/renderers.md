@@ -55,9 +55,15 @@ Both renderers follow the same rules, so one source looks the same on each:
 - A **vertical stack** without `align` fills the width; with `align` it hugs
   its content. A **horizontal stack** hugs its content unless `justify` is
   `between` or `end`, when it fills the width to spread its children.
+- A horizontal stack is only as tall as its tallest child, and without
+  `align` it centres its children vertically (SwiftUI's `HStack` default).
+  Badges, buttons and rings never stretch to the row's height. A row at the
+  top level of a widget sits at the top; it doesn't fill the widget.
 - Inside a row, bar gauges, charts, ranges and lists take the remaining width;
   text, badges, buttons, rings and nested rows keep their natural size.
-- Text never wraps: it truncates with an ellipsis, list cells included.
+- Text never wraps: it truncates with an ellipsis, list cells included. Text
+  in a column is never wider than the column, so it truncates instead of
+  running into its neighbour (e.g. an end-aligned column next to a time).
 - A **line chart** is scaled between its lowest and highest point; a **bar
   chart** stands on zero.
 - A **ring gauge** is 44 pt with its percentage inside and its label below.
@@ -65,6 +71,8 @@ Both renderers follow the same rules, so one source looks the same on each:
 `bun run render` (`scripts/render.ts`) draws every registered widget in every
 size through both renderers — `gallery.html` plus a PNG per widget and size —
 so a layout change can be checked across all of them at once.
+`bun test packages/web` measures the row cases above in headless Chrome
+(skipped when Chrome isn't installed).
 
 ## Rasterizing (fidelity level 3)
 

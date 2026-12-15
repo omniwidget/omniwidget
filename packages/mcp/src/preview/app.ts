@@ -7,12 +7,17 @@
  * `tool-input-partial` / `tool-input` (the HTML as the agent streams it) and
  * from `tool-result` (the stored IR), follows `host-context-changed` themes,
  * maps widget actions to `ui/message` / `ui/open-link`, reports
- * `size-changed`, and serves an app-side `screenshot_widget` tool.
+ * `size-changed`, tells the model what it shows with
+ * `ui/update-model-context`, and serves an app-side `screenshot_widget` tool.
+ *
+ * Checked against the official host code (ext-apps `AppBridge` and the basic
+ * host's sandbox proxy) in `test/official-host.test.ts`.
  */
 import { Schema } from "effect"
 import { HtmlDialect, Ir } from "@omniwidget/core"
 import { render } from "@omniwidget/web"
 import { toPng } from "html-to-image"
+import { summarize } from "./summary.ts"
 
 const PROTOCOL_VERSION = "2026-01-26"
 const APP_INFO = { name: "omniwidget-preview", version: "0.1.0" }
@@ -30,15 +35,30 @@ const ToolArguments = Schema.Struct({
 const HostContext = Schema.Struct({
   theme: Schema.optionalKey(Schema.Unknown),
   styles: Schema.optionalKey(Schema.Struct({
-    variables: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown))
+    variables: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)),
+    css: Schema.optionalKey(Schema.Struct({ fonts: Schema.optionalKey(Schema.Unknown) }))
+  })),
+  containerDimensions: Schema.optionalKey(Schema.Struct({
+    width: Schema.optionalKey(Schema.Unknown),
+    maxWidth: Schema.optionalKey(Schema.Unknown)
   }))
 })
+const Cancelled = Schema.Struct({ reason: Schema.optionalKey(Schema.Unknown) })
 const ToolResult = Schema.Struct({
   isError: Schema.optionalKey(Schema.Unknown),
   content: Schema.optionalKey(Schema.Array(Schema.Unknown)),
   structuredContent: Schema.optionalKey(Schema.Struct({ widget: Schema.optionalKey(Schema.Unknown) }))
 })
-const InitializeResult = Schema.Struct({ hostContext: Schema.optionalKey(Schema.Unknown) })
+const InitializeResult = Schema.Struct({
+  hostContext: Schema.optionalKey(Schema.Unknown),
+  hostCapabilities: Schema.optionalKey(Schema.Struct({
+    openLinks: Schema.optionalKey(Schema.Unknown),
+    logging: Schema.optionalKey(Schema.Unknown),
+    updateModelContext: Schema.optionalKey(Schema.Unknown)
+  }))
+})
+/** `ui/message` and `ui/open-link` report a refusal as `{ isError: true }`. */
+const OptionalError = Schema.Struct({ isError: Schema.optionalKey(Schema.Unknown) })
 const Message = Schema.Struct({
   jsonrpc: Schema.Literal("2.0"),
   id: Schema.optionalKey(Schema.Union([Schema.String, Schema.Number])),
@@ -59,6 +79,8 @@ const readArguments = decodeOption(ToolArguments)
 const readHostContext = decodeOption(HostContext)
 const readToolResult = decodeOption(ToolResult)
 const readInitializeResult = decodeOption(InitializeResult)
+const readCancelled = decodeOption(Cancelled)
+const readOptionalError = decodeOption(OptionalError)
 const readMessage = decodeOption(Message)
 const readWidget = decodeOption(Ir.Widget)
 const readSize = decodeOption(Ir.Size)
@@ -79,6 +101,18 @@ const request = (method: string, params: object): Promise<unknown> => {
 const notify = (method: string, params: object = {}) => post({ method, params })
 
 // ---------------------------------------------------------------------------
+// What the host told us in `ui/initialize`.
+
+type HostCapabilities = NonNullable<NonNullable<ReturnType<typeof readInitializeResult>>["hostCapabilities"]>
+let hostCapabilities: HostCapabilities = {}
+let initialized = false
+
+/** `notifications/message` to the host's log, when it accepts logs. */
+const logToHost = (level: "info" | "warning" | "error", data: string) => {
+  if (initialized && hostCapabilities.logging !== undefined) notify("notifications/message", { level, logger: APP_INFO.name, data })
+}
+
+// ---------------------------------------------------------------------------
 // Rendering.
 
 const app = document.getElementById("app")!
@@ -87,17 +121,34 @@ const status = document.getElementById("status")!
 
 let lastMarkup = ""
 let fromResult = false
+let lastContext = ""
 
 const show = (widget: Ir.Widget) => {
   const markup = render(widget)
   if (markup !== lastMarkup) {
     stage.innerHTML = markup
     lastMarkup = markup
+    fit()
   }
 }
 const setStatus = (text: string, kind: "info" | "error" = "info") => {
   status.textContent = text
   status.dataset.kind = kind
+}
+
+/**
+ * Tells the model what the preview shows (`ui/update-model-context`), once
+ * the widget is complete. Each update replaces the previous one on the host,
+ * so identical summaries aren't sent twice.
+ */
+const updateModelContext = (widget: Ir.Widget) => {
+  if (!initialized || hostCapabilities.updateModelContext === undefined) return
+  const text = summarize(widget)
+  if (text === lastContext) return
+  lastContext = text
+  request("ui/update-model-context", { content: [{ type: "text", text }] }).catch((e: Error) =>
+    logToHost("warning", `ui/update-model-context failed: ${e.message}`)
+  )
 }
 
 /** Renders from (possibly partial) tool arguments. */
@@ -108,15 +159,21 @@ const renderArguments = (params: unknown, complete: boolean) => {
   try {
     const parsed = HtmlDialect.parse(args.html, "preview")
     const size = readSize(args.size)
-    show(new Ir.Widget({
+    const widget = new Ir.Widget({
       ...parsed,
       title: typeof args.title === "string" ? args.title : parsed.title,
       size: size ?? parsed.size
-    }))
+    })
+    show(widget)
     setStatus(complete ? "" : "Writing…")
+    if (complete) updateModelContext(widget)
   } catch (e) {
     // Partial input can be momentarily invalid; keep the last good frame.
-    if (complete) setStatus(`Could not render: ${e instanceof Error ? e.message : String(e)}`, "error")
+    if (complete) {
+      const message = `Could not render: ${e instanceof Error ? e.message : String(e)}`
+      setStatus(message, "error")
+      logToHost("error", message)
+    }
   }
 }
 
@@ -135,18 +192,48 @@ const renderResult = (params: unknown) => {
   fromResult = true
   show(widget)
   setStatus("")
+  updateModelContext(widget)
 }
+
+// ---------------------------------------------------------------------------
+// Host context: theme, style variables, fonts, container width. Updates are
+// partial (spec: merge), so each field is applied only when present.
+
+let containerWidth: number | undefined
 
 const applyHostContext = (context: unknown) => {
   const ctx = readHostContext(context)
   if (ctx === undefined) return
+  const root = document.documentElement
   if (ctx.theme === "light" || ctx.theme === "dark") {
-    document.documentElement.dataset.theme = ctx.theme
-    document.documentElement.style.colorScheme = ctx.theme
+    root.dataset.theme = ctx.theme
+    root.style.colorScheme = ctx.theme
   }
   for (const [key, value] of Object.entries(ctx.styles?.variables ?? {})) {
-    if (key.startsWith("--") && typeof value === "string") document.documentElement.style.setProperty(key, value)
+    if (key.startsWith("--") && typeof value === "string") root.style.setProperty(key, value)
   }
+  const fonts = ctx.styles?.css?.fonts
+  if (typeof fonts === "string" && !document.getElementById("host-fonts")) {
+    const style = document.createElement("style")
+    style.id = "host-fonts"
+    style.textContent = fonts
+    document.head.appendChild(style)
+  }
+  const dims = ctx.containerDimensions
+  if (dims !== undefined) {
+    const width = typeof dims.width === "number" ? dims.width : typeof dims.maxWidth === "number" ? dims.maxWidth : undefined
+    containerWidth = width !== undefined && width > 0 ? width : undefined
+    fit()
+  }
+}
+
+/** Scales the widget down (never up) when the host's container is narrower than it. */
+const fit = () => {
+  const widget = stage.firstElementChild
+  if (!(widget instanceof HTMLElement)) return
+  const room = containerWidth === undefined ? Infinity : containerWidth - 16 // #app padding
+  const scale = widget.offsetWidth > room ? Math.max(0.1, room / widget.offsetWidth) : 1
+  stage.style.zoom = scale === 1 ? "" : String(Math.floor(scale * 1000) / 1000)
 }
 
 // ---------------------------------------------------------------------------
@@ -159,11 +246,18 @@ stage.addEventListener("click", (event) => {
   if (!target) return
   event.preventDefault()
   const { owPrompt, owOpen, owRun } = target.dataset
-  const failed = (what: string) => (e: unknown) => setStatus(`${what}: ${e instanceof Error ? e.message : String(e)}`, "error")
+  const send = (method: string, params: object, what: string) =>
+    request(method, params).then(
+      (result) => {
+        if (readOptionalError(result)?.isError === true) setStatus(`${what}: the host declined.`, "error")
+      },
+      (e: unknown) => setStatus(`${what}: ${e instanceof Error ? e.message : String(e)}`, "error")
+    )
   if (owPrompt !== undefined) {
-    request("ui/message", { role: "user", content: [{ type: "text", text: owPrompt }] }).catch(failed("Could not send the prompt"))
+    void send("ui/message", { role: "user", content: [{ type: "text", text: owPrompt }] }, "Could not send the prompt")
   } else if (owOpen !== undefined) {
-    request("ui/open-link", { url: owOpen }).catch(failed("Could not open the link"))
+    if (initialized && hostCapabilities.openLinks === undefined) setStatus(`This host can't open links: ${owOpen}`)
+    else void send("ui/open-link", { url: owOpen }, "Could not open the link")
   } else if (owRun !== undefined) {
     setStatus(`This widget runs "${owRun}" — commands only run in the omniwidget app.`)
   }
@@ -218,8 +312,10 @@ const handleNotification = (method: string, params: unknown) => {
       return renderArguments(params, true)
     case "ui/notifications/tool-result":
       return renderResult(params)
-    case "ui/notifications/tool-cancelled":
-      return setStatus("Cancelled.")
+    case "ui/notifications/tool-cancelled": {
+      const reason = readCancelled(params)?.reason
+      return setStatus(typeof reason === "string" && reason !== "" ? `Cancelled: ${reason}` : "Cancelled.")
+    }
     case "ui/notifications/host-context-changed":
       return applyHostContext(params)
   }
@@ -247,10 +343,11 @@ window.addEventListener("message", (event) => {
 })
 
 // ---------------------------------------------------------------------------
-// Size reporting and the handshake.
+// The handshake, then size reporting (nothing but `ui/initialize` goes to the
+// host before `ui/notifications/initialized`).
 
 let lastSize = ""
-new ResizeObserver(() => {
+const reportSize = () => {
   const rect = app.getBoundingClientRect()
   const width = Math.ceil(rect.width)
   const height = Math.ceil(rect.height)
@@ -258,7 +355,7 @@ new ResizeObserver(() => {
   if (key === lastSize) return
   lastSize = key
   notify("ui/notifications/size-changed", { width, height })
-}).observe(app)
+}
 
 request("ui/initialize", {
   protocolVersion: PROTOCOL_VERSION,
@@ -266,8 +363,13 @@ request("ui/initialize", {
   appCapabilities: { tools: { listChanged: false }, availableDisplayModes: ["inline"] }
 }).then(
   (result) => {
-    applyHostContext(readInitializeResult(result)?.hostContext)
+    const init = readInitializeResult(result)
+    hostCapabilities = init?.hostCapabilities ?? {}
+    applyHostContext(init?.hostContext)
     notify("ui/notifications/initialized")
+    initialized = true
+    reportSize()
+    new ResizeObserver(reportSize).observe(app)
   },
   (e: Error) => setStatus(`The host did not initialize the preview: ${e.message}`, "error")
 )
