@@ -4,7 +4,9 @@
 panels) plus a WidgetKit extension, **OmniwidgetWidgets.appex**, so omniwidget
 instances show up in the system widget gallery — on the desktop and in
 Notification Center — drawn natively by the same `OmniWidgetUI.WidgetView` as
-`owrender` and the panels.
+`owrender` and the panels. The app also carries widgetd itself (compiled) and
+a background agent that keeps the widgets updating from login, with no
+terminal and without the app running.
 
 WidgetKit can't run web views or JavaScript, so this is the IR → SwiftUI path;
 `Html` nodes are drawn from raster snapshots the app makes (a last resort; a
@@ -13,21 +15,25 @@ placeholder until the snapshot exists).
 ## How it fits together
 
 ```
-widgetd ──writes──▶ <dataDir>/instances.json, instances/<id>.json, <id>.<size>.json
-                           │  (watched by the app)
-Omniwidget.app ──mirrors──▶ ~/Library/Group Containers/<TEAMID>.dev.omniwidget/
-                           │  then WidgetCenter.reloadTimelines(ofKind: "Omniwidget")
-OmniwidgetWidgets.appex ◀──reads── (sandboxed: the App Group is all it can see)
+            host = OmniwidgetAgent (background agent, when enabled) or Omniwidget.app
+host ──runs──▶ Contents/Helpers/widgetd ──writes──▶ <dataDir>/instances.json, instances/<id>.json, <id>.<size>.json
+host ──mirrors──▶ ~/Library/Group Containers/<TEAMID>.dev.omniwidget/
+                  then WidgetCenter.reloadTimelines(ofKind: "Omniwidget")
+OmniwidgetWidgets.appex ──XPC──▶ agent: widgetJSON(instance, family)   (fresh, straight from the data dir)
+                        ◀──reads── App Group files                     (fallback; and raster PNGs)
 ```
 
-- widgetd is unchanged and still writes to its data dir
+- widgetd writes to its data dir as before
   (`~/Library/Application Support/omniwidget` or `$OMNIWIDGET_DATA_DIR`).
-- The app (not sandboxed) copies `instances.json`, `instances/*.json` (every
+  Exactly one process **hosts** the widgets — runs widgetd, mirrors, reloads
+  and rasterizes: the background agent when it's enabled, otherwise the app
+  while it runs. See [Background agent](#background-agent).
+- The host (not sandboxed) copies `instances.json`, `instances/*.json` (every
   size) and the raster PNGs in `instances/<id>.<size>.raster/` into the App
   Group container whenever they change (debounced 0.3 s, only files whose
   bytes differ, removing ones that were removed; also after each rasterizer
   pass, since the watchers don't see the raster subdirectories) and reloads
-  the widget timelines. `App/WidgetMirror.swift`.
+  the widget timelines. `Host/WidgetMirror.swift`.
 - The extension (sandboxed, App Group entitlement only) declares one kind,
   **Omniwidget**, an `AppIntentConfiguration` for systemSmall, Medium, Large
   and ExtraLarge. Its configuration intent has one parameter, **Widget
@@ -37,11 +43,13 @@ OmniwidgetWidgets.appex ◀──reads── (sandboxed: the App Group is all it
 - The timeline is one entry: the instance's IR drawn with
   `WidgetView(doc, hosted: true)` — no fixed frame, padding or background; WidgetKit
   gives the frame and content margins and the IR's `appearance.background`
-  becomes the `.containerBackground`. Reload policy:
+  becomes the `.containerBackground`. The IR comes from the agent over XPC
+  when it answers within 0.75 s (`Widgets/LiveData.swift`), else from the App
+  Group files. Reload policy: with the agent, `.never` — the agent reloads the
+  timelines after each widgetd write; without it,
   `.after(now + max(refresh, 15 min))` (30 min if the IR has no `refresh`), to
-  stay in WidgetKit's budget. The real updates come from the app's
-  `reloadTimelines` after each widgetd write (WidgetKit may still throttle
-  those).
+  stay in WidgetKit's budget, plus the app's `reloadTimelines` after each
+  write (WidgetKit may throttle either).
 - **Per-family layouts.** The extension draws the layout widgetd built for
   the family's size: systemSmall → `<id>.small.json`, systemMedium →
   `<id>.medium.json`, systemLarge and systemExtraLarge → `<id>.large.json`.
@@ -56,6 +64,101 @@ directly (all but its `main.swift`, replaced by `apps/macos/App/main.swift`)
 and links `apps/swift-render` as a local package. `swift build` in
 `apps/companion` keeps working and still produces the standalone
 `omniwidget-companion` (without the WidgetKit mirror).
+
+## Background agent
+
+What AirBuddy does, for omniwidget: a helper that is always running, that the
+widget asks for fresh data, and that tells WidgetKit when to reload.
+
+**Turn it on**: menu bar → **Settings…** → **Background** → **Run in background
+at login**. macOS may want you to allow it: the status then reads *requires
+approval* and **Open Login Items** takes you to System Settings → General →
+Login Items, where Omniwidget is listed under "Allow in the Background". The
+same tab has **Open Omniwidget at login** (`SMAppService.mainApp`), for the
+menu bar app and its panels; the desktop widgets don't need it.
+
+What's in the bundle:
+
+```
+Omniwidget.app/Contents/
+  Helpers/widgetd                                   widgetd, `bun build --compile` (embed-helpers.sh)
+  Library/LoginItems/OmniwidgetAgent.app            the agent (LSUIElement: no Dock icon, no menu)
+  Library/LaunchAgents/dev.omniwidget.app.agent.plist   its launchd job, for SMAppService.agent(plistName:)
+```
+
+The job (template `LaunchAgent/agent.plist`, names filled in from build
+settings): `BundleProgram` = the agent's executable relative to the app,
+`RunAtLoad`, `KeepAlive`, `AssociatedBundleIdentifiers` = the app, and
+`MachServices` = `$(OMNIWIDGET_AGENT_MACH_SERVICE)`, which is
+`<TEAMID>.dev.omniwidget.agent` (the App Group plus `.agent`). Label and
+bundle id: `$(OMNIWIDGET_BUNDLE_ID).agent`. All in `Base.xcconfig`; nothing
+hard-codes a Team ID.
+
+The agent (`Agent/`, plus the shared `Host/` and a few companion files):
+
+- **runs widgetd** (`Host/WidgetdSupervisor.swift`): the embedded binary,
+  with the agent's environment (so the same data dir rule), a `PATH` that
+  adds `~/.bun/bin`, `/opt/homebrew/bin` and `/usr/local/bin` for shell data
+  sources, and output in `~/Library/Logs/Omniwidget/widgetd.log`. A crash
+  restarts it after 1 s, doubling to 60 s (reset after a minute's run). widgetd
+  holds `<dataDir>/widgetd.lock` (an `flock`, so never stale): a second
+  widgetd for the same data dir — say `bun run daemon` in a terminal — exits
+  with 75, and the agent tries again every 15 s, taking over when that one
+  stops. widgetd gets `OMNIWIDGET_PARENT_PID` and exits within 2 s of its host
+  dying, so it can't linger holding the lock;
+- **mirrors and reloads** as the app did (`Host/WidgetMirror.swift`, moved
+  from `App/`), and calls `reloadTimelines` once at start;
+- **rasterizes** `Html` nodes (the companion's `Rasterizer`, in an offscreen
+  window), since there are no panels to trigger it;
+- **serves XPC** on its Mach service (`Agent/AgentService.swift`, interface in
+  `Shared/AgentProtocol.swift`): `widgetJSON(instance:family:)` — the
+  `<id>.<size>.json` for the family (else `<id>.json`) read straight from the
+  data dir, so it's never behind the mirror; `refresh()` — mirror and reload
+  now; `status()` — for the Settings tab. Only clients signed by the same team
+  may connect (`setConnectionCodeSigningRequirement`). Because the service is
+  in the job's `MachServices`, launchd starts the agent on first lookup.
+
+The extension is sandboxed; its entitlements add
+`com.apple.security.temporary-exception.mach-lookup.global-name` =
+`$(OMNIWIDGET_AGENT_MACH_SERVICE)` (a name that starts with the App Group may
+be allowed without it). `Widgets/LiveData.swift` connects with
+`NSXPCConnection(machServiceName:)` and gives up after 0.75 s; the Provider
+then reads the App Group as before. Raster PNGs always come from the App
+Group.
+
+**No double writers.** `App/Background.swift` decides who hosts: if
+`SMAppService.agent(…).status` is `.enabled`, the app stops its mirror and its
+widgetd and turns its rasterizer off; otherwise (off, or waiting for
+approval) the app hosts while it runs. It re-checks every 5 s, so approving
+or removing the agent in System Settings hands over either way. Turning the
+agent on stops the app's widgetd (and waits for it to exit) before
+registering. The `instances.json` lock convention is unchanged: the agent
+never writes `instances.json`, and the app's edits still take its lock.
+
+### Verify it
+
+```sh
+label=dev.omniwidget.app.agent                   # $(OMNIWIDGET_BUNDLE_ID).agent
+launchctl print gui/$UID/$label | head -40       # state = running, pid, the MachServices endpoint
+pgrep -fl Contents/Helpers/widgetd               # one widgetd, child of the agent
+cat ~/Library/Application\ Support/omniwidget/widgetd.lock   # its pid
+tail -f ~/Library/Logs/Omniwidget/widgetd.log
+/usr/bin/log stream --predicate 'process == "OmniwidgetAgent"'   # "serving XPC", mirror lines
+```
+
+Quit Omniwidget.app: the desktop widgets keep updating. `kill` the agent:
+launchd restarts it (KeepAlive) and widgetd with it. Settings → Background
+shows the agent's pid and widgetd's state over XPC.
+
+Testing without registering anything: run the agent's executable by hand with
+scratch dirs — `OMNIWIDGET_APP_GROUP_DIR` stands in for the App Group
+container, so the real widgets' copy isn't touched (XPC isn't reachable that
+way, since launchd doesn't own the service):
+
+```sh
+OMNIWIDGET_DATA_DIR=/tmp/ow OMNIWIDGET_APP_GROUP_DIR=/tmp/ow-group \
+  build/DerivedData/Build/Products/Release/Omniwidget.app/Contents/Library/LoginItems/OmniwidgetAgent.app/Contents/MacOS/OmniwidgetAgent
+```
 
 ## Actions
 
@@ -84,7 +187,8 @@ to the pasteboard and open Claude from the host app — isn't needed.)
 
 ## Build
 
-Needs Xcode (built with 27.2), XcodeGen (`brew install xcodegen`) and an
+Needs Xcode (built with 27.2), XcodeGen (`brew install xcodegen`), bun with
+`bun install` done at the repository root (the build compiles widgetd), and an
 **Apple Development** certificate. No provisioning profile or portal setup:
 on macOS an App Group named `<TEAMID>.<anything>` is accepted with
 development signing.
@@ -93,6 +197,7 @@ development signing.
 cd apps/macos
 cp Local.xcconfig.example Local.xcconfig   # set DEVELOPMENT_TEAM (gitignored)
 ./build.sh install                          # xcodegen + xcodebuild + copy to ~/Applications
+                                            # (and restarts the background agent if it's running)
 ```
 
 Your Team ID is the **OU** of the certificate, not the id in parentheses in
@@ -117,6 +222,14 @@ xcodebuild -project Omniwidget.xcodeproj -scheme Omniwidget -configuration Relea
   -derivedDataPath build/DerivedData -destination 'platform=macOS' build
 ```
 
+A build phase, `embed-helpers.sh`, compiles `packages/daemon/src/main.ts`
+into `Contents/Helpers/widgetd` (`bun build --compile`; bun from
+`$OMNIWIDGET_BUN`, `~/.bun/bin`, `/opt/homebrew/bin` or `/usr/local/bin`),
+signs it with the app's identity, the hardened runtime and the JIT exceptions
+in `Helpers/widgetd.entitlements`, and writes the LaunchAgent plist. The
+compiled widgetd can't load `Platform.layer`'s lazy imports, so `main.ts`
+provides the Bun platform itself (`layerWith` in `Daemon.ts`).
+
 The generated `Omniwidget.xcodeproj`, `build/` and `Local.xcconfig` are gitignored.
 
 ### Checking it without a GUI
@@ -124,7 +237,9 @@ The generated `Omniwidget.xcodeproj`, `build/` and `Local.xcconfig` are gitignor
 ```sh
 app=~/Applications/Omniwidget.app
 codesign -d --entitlements - "$app"                                   # application-groups
-codesign -d --entitlements - "$app/Contents/PlugIns/OmniwidgetWidgets.appex"  # + app-sandbox
+codesign -d --entitlements - "$app/Contents/PlugIns/OmniwidgetWidgets.appex"  # + app-sandbox, mach-lookup
+codesign -d --entitlements - "$app/Contents/Library/LoginItems/OmniwidgetAgent.app"
+plutil -p "$app"/Contents/Library/LaunchAgents/*.plist
 codesign --verify --deep --strict "$app"
 open -g "$app"; pluginkit -m -v -i dev.omniwidget.app.widgets       # registered after first launch
 
@@ -154,17 +269,30 @@ once (with widgetd running):
 3. Right-click the widget → **Edit "Omniwidget"** → choose the **Widget
    instance**.
 
-Keep the app running (menu bar) so widget updates reach WidgetKit; hide its
-floating panels from the menu if you only want the system widgets. Nothing is
-installed as a login item.
+Turn on **Settings → Background → Run in background at login** and the
+widgets keep updating without the app (see [Background agent](#background-agent)).
+Without it, keep the app running (menu bar): it runs widgetd and the mirror
+itself; hide its floating panels from the menu if you only want the system
+widgets.
 
 ## Open problems
 
 - systemExtraLarge has no layout of its own: it draws the large one, wider.
 - WidgetKit throttles reloads; a widgetd `refresh` of 60 s won't be honoured
   minute by minute on the desktop.
-- Raster snapshots exist only while the app runs (it makes them); a widget
-  whose PNGs haven't been made yet shows the placeholder for those nodes.
+- Raster snapshots exist only while a host runs (the agent or the app makes
+  them); a widget whose PNGs haven't been made yet shows the placeholder for
+  those nodes. While the agent hosts, the app's panels pick up new PNGs at
+  the instance's next rewrite, not at once.
+- Whether `WidgetCenter.reloadTimelines` from the agent (a separate app
+  nested in Omniwidget.app, not the extension's containing app) reaches the
+  widgets hasn't been checked on a desktop. If it doesn't, widgets on the
+  `.never` policy only change when WidgetKit asks again; the policy is one
+  line in `Provider.timeline` (`Widgets/OmniwidgetWidget.swift`).
+- The agent, its XPC service, SMAppService registration and Login Items
+  approval were built and signed but not registered on the development
+  machine; supervision (restart, the widgetd lock, hand-over, exit with the
+  host) was checked by running the agent's executable by hand.
 - Snapshot sizes are approximate (macOS widget sizes vary by display), and the
   desktop's vibrant/accented rendering mode (when windows cover the desktop)
   isn't simulated.

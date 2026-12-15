@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Template: embed-helpers.sh fills in the __NAMES__ from build settings and
+     writes Contents/Library/LaunchAgents/<label>.plist, which the app
+     registers with SMAppService.agent(plistName:). -->
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>__LABEL__</string>
+	<!-- Relative to the app bundle. -->
+	<key>BundleProgram</key>
+	<string>Contents/Library/LoginItems/OmniwidgetAgent.app/Contents/MacOS/OmniwidgetAgent</string>
+	<!-- Shows the app's name in System Settings → Login Items. -->
+	<key>AssociatedBundleIdentifiers</key>
+	<array>
+		<string>__APP_BUNDLE_ID__</string>
+	</array>
+	<!-- The widget extension asks the agent for fresh widget JSON here (LiveData.swift). -->
+	<key>MachServices</key>
+	<dict>
+		<key>__MACH_SERVICE__</key>
+		<true/>
+	</dict>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>KeepAlive</key>
+	<true/>
+	<key>ProcessType</key>
+	<string>Interactive</string>
+</dict>
+</plist>

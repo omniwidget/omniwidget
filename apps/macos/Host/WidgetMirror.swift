@@ -1,6 +1,8 @@
 // Mirrors widgetd's data dir into the App Group container — the only place the
 // sandboxed widget extension can read — and tells WidgetKit to reload.
 // widgetd itself is unchanged and keeps writing to its own data dir.
+// Runs in whichever process hosts the widgets (Host.swift): the background
+// agent when it's enabled, else Omniwidget.app. Never both.
 import Foundation
 import WidgetKit
 
@@ -10,16 +12,29 @@ final class WidgetMirror {
 
     private var watchers: [PathWatcher] = []
     private var pending: DispatchWorkItem?
+    private var observingRasterizer = false
+    /// Also run the rasterizer when widgetd writes (the agent has no panels to do it).
+    private var rasterize = false
+    var isRunning: Bool { !watchers.isEmpty }
 
-    func start() {
+    func start(rasterize: Bool = false) {
+        guard watchers.isEmpty else { return }
         guard let group = AppGroup.container else {
             NSLog("omniwidget: no App Group container (OmniwidgetAppGroup=\(AppGroup.id ?? "unset")); widgets won't update")
             return
         }
         NSLog("omniwidget: mirroring \(DataDir.url.path) → \(group.path)")
+        self.rasterize = rasterize
         sync()
+        if rasterize { Rasterizer.shared.schedule() }
         // New raster PNGs are written into subdirectories the watchers don't see.
-        Rasterizer.shared.onChange.append { [weak self] in self?.schedule() }
+        if !observingRasterizer {
+            observingRasterizer = true
+            Rasterizer.shared.onChange.append { [weak self] in
+                guard let self, self.isRunning else { return }
+                self.schedule()
+            }
+        }
         watchers = [
             PathWatcher(DataDir.url) { [weak self] in self?.schedule() },
             PathWatcher(DataDir.instancesFile, isDirectory: false) { [weak self] in self?.schedule() },
@@ -27,10 +42,22 @@ final class WidgetMirror {
         ]
     }
 
+    func stop() {
+        watchers = []
+        pending?.cancel()
+        pending = nil
+    }
+
     /// widgetd writes several files per refresh; copy once they settle.
     private func schedule() {
         pending?.cancel()
-        let work = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { _ = self?.sync() } }
+        let work = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.sync()
+                if self.rasterize { Rasterizer.shared.schedule() }
+            }
+        }
         pending = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: work)
     }

@@ -18,7 +18,9 @@
 - Desktop: `widgetd` keeps every widget instance built; the companion app shows
   them as floating native panels
 - macOS widgets: `Omniwidget.app` with a WidgetKit extension in the system
-  widget gallery
+  widget gallery; widgetd compiled into the app, and a background agent
+  (LaunchAgent via SMAppService) that keeps them updating from login and
+  answers the widgets over XPC
 - Raycast: generated extension with every widget as a native Raycast widget
 - Adaptive Cards in and out (Windows Widgets, PWA widgets, Teams, Outlook),
   validated against the official schemas
@@ -28,6 +30,8 @@
 
 - A WidgetKit widget placed on a real desktop (the extension registers and its
   views render; placing one is a manual step)
+- The background agent registered and approved in Login Items, the extension
+  reaching it over XPC, and its `reloadTimelines` reaching the widgets
 - The extension loaded in a running Raycast
 - The preview inside Claude Desktop or claude.ai (tested only with the official
   host code in a browser)

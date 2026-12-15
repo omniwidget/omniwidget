@@ -11,7 +11,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             SettingsModel.shared.start()
             // `--settings [approvals]`: open the Settings window on launch.
             if let i = CommandLine.arguments.firstIndex(of: "--settings") {
-                let tab: SettingsTab = CommandLine.arguments.dropFirst(i + 1).first == "approvals" ? .approvals : .widgets
+                let tab: SettingsTab = switch CommandLine.arguments.dropFirst(i + 1).first {
+                case "approvals": .approvals
+                case let name? where SettingsExtras.tabs.contains { $0.id == name }: .extra(name)
+                default: .widgets
+                }
                 SettingsWindow.show(tab: tab)
             }
         }

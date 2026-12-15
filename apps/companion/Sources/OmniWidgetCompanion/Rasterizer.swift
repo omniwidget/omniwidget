@@ -23,8 +23,13 @@ final class Rasterizer {
     /// Called after a pass that wrote PNGs (tiles redraw, the mirror copies).
     var onChange: [() -> Void] = []
 
+    /// False while another process (Omniwidget's background agent) makes the
+    /// PNGs, so two hosts don't both write them. `runAll` still works.
+    var isEnabled = true
+
     /// Rasterizes whatever is stale, coalescing calls made while a pass runs.
     func schedule() {
+        guard isEnabled else { return }
         if running { again = true; return }
         Task { @MainActor in _ = await runAll() }
     }

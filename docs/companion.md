@@ -35,8 +35,23 @@ OMNIWIDGET_DATA_DIR=/tmp/ow bun run daemon
 OMNIWIDGET_DATA_DIR=/tmp/ow apps/companion/.build/release/omniwidget-companion
 ```
 
-Nothing is installed as a login item or LaunchAgent; start them yourself (or
-add your own LaunchAgent for `bun …/main.ts` if you want widgetd always on).
+From a checkout nothing is installed as a login item; start them yourself.
+**Omniwidget.app** (`apps/macos`) carries a compiled widgetd and runs it
+itself, and its **Settings → Background → Run in background at login**
+registers a LaunchAgent that keeps widgetd and the macOS widgets going from
+login without the app or a terminal ([macOS widgets](macos-widgets.md#background-agent)).
+
+### One widgetd per data dir
+
+widgetd holds `<dataDir>/widgetd.lock` with `flock(2)` for as long as it runs
+(the file contains its pid; `packages/daemon/src/Singleton.ts`). A second
+widgetd for the same data dir prints "another widgetd (pid …) is already
+running" and exits with **75**, so `bun run daemon`, the app's widgetd and the
+background agent's widgetd never write the same files at once. The kernel
+drops the lock when the process dies, however it dies. With
+`OMNIWIDGET_PARENT_PID=<pid>` widgetd exits when that process is gone (the app
+and the agent set it). The CLI commands (`approve`, `list-pending`, …) don't
+take this lock.
 
 ## The data dir
 
@@ -48,6 +63,7 @@ add your own LaunchAgent for `bun …/main.ts` if you want widgetd always on).
 <dataDir>/instances/<id>.<size>.raster/<path>.html|png   raster pages (widgetd) and snapshots (the app)
 <dataDir>/sources.json           every source: id, title, sizes, settings as JSON Schema, defaults (widgetd)
 <dataDir>/instances.json.lock    held during every write of instances.json (all writers)
+<dataDir>/widgetd.lock           flock'ed by the running widgetd; its pid (widgetd)
 <dataDir>/widgets/<id>.json      widgets made in chat: declarative HTML (the MCP server)
 <dataDir>/mcp.json               MCP servers that `mcp` data sources may call (you)
 <dataDir>/approvals.json         approved shell/mcp data sources (you, via `widgetd approve`)
@@ -195,8 +211,9 @@ each source runs (the shell command, run with `/bin/sh -c` as you; or the MCP
 server, tool and arguments, with the server's command or URL from
 `mcp.json`), and `approvals.json` with **Revoke**.
 
-- **Approve** runs the daemon CLI, `bun <repo>/packages/daemon/src/main.ts
-  approve <instance>` with the app's `OMNIWIDGET_DATA_DIR`: the same
+- **Approve** runs the daemon CLI — Omniwidget.app's own
+  `Contents/Helpers/widgetd approve <instance>` when there is one, else
+  `bun <repo>/packages/daemon/src/main.ts approve <instance>` — with the app's `OMNIWIDGET_DATA_DIR`: the same
   resolution, hashing and file as `widgetd approve`, and like it, it approves
   every shell/mcp source of that instance's widget. The repository is
   `$OMNIWIDGET_REPO`, else the checkout the app was built from; bun is
@@ -272,6 +289,10 @@ widgetd is Effect services and Layers (`packages/daemon/src`):
   elsewhere.
 - `Sources` — the registry above, as a service (tests pass fake sources).
 - `DataDir` — from `OMNIWIDGET_DATA_DIR` or the default.
+- `Singleton` — the data dir's `widgetd.lock` (one daemon per data dir).
+- `layerWith(platform)` — the daemon on a given platform; `main.ts` passes
+  the Bun platform explicitly so the `bun build --compile` binary works
+  (`layer` keeps picking it lazily).
 - `Daemon` — `reconcile` (diff `instances.json` against the running fibers,
   kept in a `FiberMap`, and write `pending.json`) and `running`.
 - `Watcher` — reconcile on start and whenever `instances.json`,
@@ -288,7 +309,10 @@ loader keeping the last good output, invalid files, and the live file watcher;
 every size, raster pages by index path and `sources.json` (`outputs.test.ts`);
 approvals (an unapproved shell source never runs, proven by a marker file;
 approving runs it; a changed command asks again; a corrupt approvals file
-approves nothing; the CLI); and the MCP client against a fake stdio server.
+approves nothing; the CLI); the MCP client against a fake stdio server; and
+the compiled binary (`compiled.test.ts`: builds the default instances in a
+temp data dir, a second daemon exits 75, the lock passes on after exit,
+`OMNIWIDGET_PARENT_PID`).
 
 The app (`apps/companion`) depends on `apps/swift-render` as a local package
 and reuses `WidgetDocument` and `WidgetView` unchanged.
@@ -296,6 +320,7 @@ and reuses `WidgetDocument` and `WidgetView` unchanged.
 ## WidgetKit
 
 The companion app is also the host of omniwidget's real macOS widgets: the
-Xcode build in `apps/macos` embeds a WidgetKit extension, and the app mirrors
-this data dir into the App Group container the extension reads. See
+Xcode build in `apps/macos` embeds a WidgetKit extension, and the app — or
+its background agent, when enabled — runs widgetd and mirrors this data dir
+into the App Group container the extension reads. See
 [macOS widgets](macos-widgets.md).

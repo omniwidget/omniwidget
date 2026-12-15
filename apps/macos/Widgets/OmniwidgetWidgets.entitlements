@@ -9,5 +9,12 @@
 	<array>
 		<string>$(OMNIWIDGET_APP_GROUP)</string>
 	</array>
+	<!-- Look up the background agent's XPC service (LiveData.swift). Its name
+	     starts with the App Group, which the sandbox may already allow; the
+	     exception makes it explicit. -->
+	<key>com.apple.security.temporary-exception.mach-lookup.global-name</key>
+	<array>
+		<string>$(OMNIWIDGET_AGENT_MACH_SERVICE)</string>
+	</array>
 </dict>
 </plist>

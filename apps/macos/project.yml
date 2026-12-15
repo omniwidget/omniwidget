@@ -23,6 +23,7 @@ targets:
       - path: ../companion/Sources/OmniWidgetCompanion
         excludes: [main.swift]
       - path: App
+      - path: Host
       - path: Shared
     dependencies:
       - package: swift-render
@@ -30,14 +31,57 @@ targets:
       - target: OmniwidgetWidgets
         embed: true
         codeSign: true
+      # The background agent, at Contents/Library/LoginItems/OmniwidgetAgent.app
+      # (the BundleProgram of LaunchAgent/agent.plist). Signed by its own target.
+      - target: OmniwidgetAgent
+        embed: true
+        codeSign: false
+        copy:
+          destination: wrapper
+          subpath: Contents/Library/LoginItems
+    postBuildScripts:
+      # Contents/Helpers/widgetd (bun build --compile) and
+      # Contents/Library/LaunchAgents/<label>.plist, before Xcode signs the app.
+      - name: Embed widgetd and the LaunchAgent plist
+        script: '"$SRCROOT/embed-helpers.sh"'
+        basedOnDependencyAnalysis: false
     settings:
       base:
         PRODUCT_NAME: Omniwidget
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
         PRODUCT_BUNDLE_IDENTIFIER: $(OMNIWIDGET_BUNDLE_ID)
         INFOPLIST_FILE: App/Info.plist
         CODE_SIGN_ENTITLEMENTS: App/Omniwidget.entitlements
         ENABLE_HARDENED_RUNTIME: YES
         GENERATE_INFOPLIST_FILE: NO
+        ASSETCATALOG_COMPILER_APPICON_NAME: ""
+  OmniwidgetAgent:
+    # Background agent (LaunchAgent via SMAppService): supervises widgetd,
+    # mirrors into the App Group, rasterizes, serves the extension over XPC.
+    type: application
+    platform: macOS
+    sources:
+      - path: Agent
+      - path: Host
+      - path: Shared
+      # From the companion: the data dir, file watching, the lock, the rasterizer.
+      - path: ../companion/Sources/OmniWidgetCompanion/Store.swift
+      - path: ../companion/Sources/OmniWidgetCompanion/FileLock.swift
+      - path: ../companion/Sources/OmniWidgetCompanion/Watcher.swift
+      - path: ../companion/Sources/OmniWidgetCompanion/Rasterizer.swift
+    dependencies:
+      - package: swift-render
+        product: OmniWidgetUI
+      - sdk: WidgetKit.framework
+    settings:
+      base:
+        PRODUCT_NAME: OmniwidgetAgent
+        PRODUCT_BUNDLE_IDENTIFIER: $(OMNIWIDGET_AGENT_BUNDLE_ID)
+        INFOPLIST_FILE: Agent/Info.plist
+        CODE_SIGN_ENTITLEMENTS: Agent/OmniwidgetAgent.entitlements
+        ENABLE_HARDENED_RUNTIME: YES
+        GENERATE_INFOPLIST_FILE: NO
+        SKIP_INSTALL: YES
         ASSETCATALOG_COMPILER_APPICON_NAME: ""
   OmniwidgetWidgets:
     type: app-extension

@@ -77,7 +77,19 @@ final class SettingsWindow {
     }
 }
 
-enum SettingsTab: Hashable { case widgets, approvals }
+enum SettingsTab: Hashable { case widgets, approvals, extra(String) }
+
+/// Tabs a host adds after Widgets and Approvals (Omniwidget.app: Background).
+struct SettingsExtraTab {
+    let id: String
+    let title: String
+    let view: @MainActor () -> AnyView
+}
+
+@MainActor
+enum SettingsExtras {
+    static var tabs: [SettingsExtraTab] = []
+}
 
 @MainActor
 final class SettingsTabState: ObservableObject {
@@ -106,6 +118,9 @@ struct SettingsRoot: View {
                 ApprovalsPane(model: model)
                     .tabItem { Text(model.pending.isEmpty ? "Approvals" : "Approvals (\(model.pending.count))") }
                     .tag(SettingsTab.approvals)
+                ForEach(SettingsExtras.tabs, id: \.id) { extra in
+                    extra.view().tabItem { Text(extra.title) }.tag(SettingsTab.extra(extra.id))
+                }
             }
             .padding(12)
         }
