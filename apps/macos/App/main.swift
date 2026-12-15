@@ -3,6 +3,7 @@
 //   Omniwidget                            menu bar app + mirror into the App Group
 //   Omniwidget --snapshot <dir>           companion panels to PNGs (as omniwidget-companion)
 //   Omniwidget --widget-snapshot <dir>    mirror once, then every instance in every widget family to PNGs
+//   omniwidget://run?instance=…&command=…  a widget's Run button: confirm, then run (App/RunRequest.swift)
 import AppKit
 
 func runOnce(_ work: @escaping @MainActor () async -> Int32) -> Never {
@@ -28,6 +29,7 @@ if let dir = option("--widget-snapshot") {
 } else if let dir = option("--snapshot") {
     runOnce { await Snapshot.run(to: dir) }
 } else {
+    MainActor.assumeIsolated { AppDelegate.openURLs = RunRequest.handle }
     DispatchQueue.main.async { MainActor.assumeIsolated { WidgetMirror.shared.start() } }
     CompanionApp.main()
 }

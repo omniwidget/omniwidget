@@ -179,6 +179,8 @@ const sizes = () =>
     "",
     "Wrap the widget in `<ow-widget title=\"…\" size=\"…\" refresh=\"60\" background=\"#…\" foreground=\"#…\">`. The `title` and `size` tool arguments override the attributes.",
     "",
+    "Optional `relevance=\"0.8\"` (0–1) says how much the widget matters right now; WidgetKit Smart Stacks rotate the most relevant widget to the top. Fill it from data (`relevance=\"{{score}}\"`) or compute it in a widget source: high when something needs the user (a countdown on the day, reviews waiting), low when there's nothing to do. Leave it out when it doesn't change.",
+    "",
     "| size | points | fits |",
     "|---|---|---|",
     "| small | 170×170 | one number or gauge plus a caption |",

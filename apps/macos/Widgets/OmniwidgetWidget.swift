@@ -56,6 +56,15 @@ struct InstanceEntry: TimelineEntry {
     let doc: WidgetDocument?
     var rasters: URL? = nil
     let message: String
+    /// The instance and family drawn, and its stored widget-local state (Intents.swift).
+    var instance: String? = nil
+    var family: String = "systemMedium"
+    var state: StateValues = [:]
+
+    /// The IR's `relevance` (0–1) for Smart Stacks; none when the widget has no opinion.
+    var relevance: TimelineEntryRelevance? {
+        doc?.relevance.map { TimelineEntryRelevance(score: Float($0)) }
+    }
 }
 
 struct Provider: AppIntentTimelineProvider {
@@ -91,7 +100,9 @@ struct Provider: AppIntentTimelineProvider {
         guard let found = GroupStore.document(id, family: family.omniwidgetName) else {
             return InstanceEntry(date: .now, doc: nil, message: "Waiting for \(id)…")
         }
-        return InstanceEntry(date: .now, doc: found.doc, rasters: found.rasters, message: "")
+        let familyName = family.omniwidgetName
+        return InstanceEntry(date: .now, doc: found.doc, rasters: found.rasters, message: "", instance: id, family: familyName,
+                             state: WidgetStateStore.load(instance: id, family: familyName))
     }
 }
 
@@ -115,7 +126,8 @@ struct OmniwidgetEntryView: View {
 
     var body: some View {
         if let doc = entry.doc {
-            InstanceWidgetContent(doc: doc, rasters: entry.rasters)
+            InstanceWidgetContent(doc: doc, rasters: entry.rasters, instance: entry.instance, state: entry.state,
+                                  stateButtons: entry.instance.map { intentStateButtons(instance: $0, family: entry.family) })
                 .containerBackground(for: .widget) { doc.backgroundColor }
         } else {
             VStack(alignment: .leading, spacing: 4) {

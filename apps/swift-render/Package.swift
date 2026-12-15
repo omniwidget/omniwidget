@@ -12,6 +12,9 @@ let package = Package(
     ],
     targets: [
         .target(name: "OmniWidgetUI"),
-        .executableTarget(name: "owrender", dependencies: ["OmniWidgetUI"])
+        .executableTarget(name: "owrender", dependencies: ["OmniWidgetUI"]),
+        // `swift test`: WidgetState against packages/core/test/fixtures/state/cases.json,
+        // the same cases State.ts is tested with.
+        .testTarget(name: "OmniWidgetUITests", dependencies: ["OmniWidgetUI"])
     ]
 )

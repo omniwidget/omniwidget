@@ -18,7 +18,9 @@
 - Desktop: `widgetd` keeps every widget instance built; the companion app shows
   them as floating native panels
 - macOS widgets: `Omniwidget.app` with a WidgetKit extension in the system
-  widget gallery
+  widget gallery; buttons work in the widget (links, Claude prompts, paging,
+  tabs and toggles through an App Intent, Run through a confirmation in the
+  app) and widgets can set their Smart Stack relevance
 - Raycast: generated extension with every widget as a native Raycast widget
 - Adaptive Cards in and out (Windows Widgets, PWA widgets, Teams, Outlook),
   validated against the official schemas
@@ -27,7 +29,8 @@
 ## Not verified yet
 
 - A WidgetKit widget placed on a real desktop (the extension registers and its
-  views render; placing one is a manual step)
+  views render; placing one is a manual step), its state buttons and Run
+  links clicked, and whether the desktop rotates by relevance
 - The extension loaded in a running Raycast
 - The preview inside Claude Desktop or claude.ai (tested only with the official
   host code in a browser)
@@ -43,10 +46,11 @@
 2. **Distribution** — public repository, signed and notarized app, Homebrew,
    TestFlight for iOS.
 3. **TLS for Mac→iPhone sync** with a pinned certificate.
-4. **WidgetKit state buttons** — the `SetWidgetState` App Intent (recipe in
-   renderers.md) in the macOS and iOS extensions.
+4. **WidgetKit state buttons on iOS** — the macOS extension's
+   `SetWidgetStateIntent` and relevance, in the iOS extension.
 
-Done since the first roadmap: native vector graphics and Swift Charts, raster
+Done since the first roadmap: WidgetKit state buttons and relevance (macOS),
+native vector graphics and Swift Charts, raster
 snapshots as a last resort, widget-local state, the settings and approvals UI,
 OAuth for remote MCP servers, A2UI input, iOS.
 

@@ -29,6 +29,18 @@
 	<true/>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
+	<!-- omniwidget://run?… from a widget's Run button (App/RunRequest.swift). -->
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>dev.omniwidget.run</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>omniwidget</string>
+			</array>
+		</dict>
+	</array>
 	<!-- Read by Shared/AppGroup.swift. -->
 	<key>OmniwidgetAppGroup</key>
 	<string>$(OMNIWIDGET_APP_GROUP)</string>

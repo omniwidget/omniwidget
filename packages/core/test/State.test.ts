@@ -1,8 +1,10 @@
 import { expect, test } from "bun:test"
 import { Schema } from "effect"
 import { parse, parseCondition, parseSet } from "../src/HtmlDialect.ts"
-import { Widget } from "../src/Ir.ts"
+import { type Condition, type SetState, StateVar, Widget } from "../src/Ir.ts"
 import * as State from "../src/State.ts"
+// The cases WidgetState in Swift checks too (apps/swift-render/Tests).
+import cases from "./fixtures/state/cases.json" with { type: "json" }
 
 const SOURCE = `<ow-widget title="Days" size="large">
   <ow-state name="page" value="0"></ow-state>
@@ -103,4 +105,25 @@ test("templates pass state through; a paged data-each list sizes its pages from 
     { xs: [1, 2, 3, 4, 5] }
   )
   expect(parse(html).state).toEqual([{ name: "p", type: "number", default: 0, min: 0, max: 2 }])
+})
+
+
+test("shared state cases (same file as the Swift tests)", () => {
+  const vars = Schema.decodeUnknownSync(Schema.Array(StateVar))(cases.vars)
+  for (const c of cases.normalize) expect(State.normalize(vars, c.values as State.Values)).toEqual(c.expect)
+  for (const c of cases.apply) {
+    const action = { _tag: "SetState", ...c.action } as SetState
+    expect(State.apply(vars, c.values as State.Values, action)).toEqual(c.expect)
+    expect(`${JSON.stringify(c.values)} ${JSON.stringify(c.action)} noop: ${State.isNoop(vars, c.values as State.Values, action)}`)
+      .toBe(`${JSON.stringify(c.values)} ${JSON.stringify(c.action)} noop: ${c.noop}`)
+  }
+  for (const c of cases.holds) expect(State.holds(vars, c.values as State.Values, c.when as Condition)).toBe(c.expect)
+  for (const c of cases.pages) {
+    const widget = new Widget({
+      id: "w", title: "", size: "small", state: vars,
+      root: { _tag: "List", page: c.page, items: Array.from({ length: c.count }, (_, i) => ({ title: String(i) })) }
+    })
+    const root = State.resolve(widget, c.values as State.Values).root
+    expect(root._tag === "List" ? root.items.map((i) => Number(i.title)) : undefined).toEqual(c.expect)
+  }
 })

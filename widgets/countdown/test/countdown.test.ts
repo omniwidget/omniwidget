@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test"
 import { Clock, Effect, Schema } from "effect"
 import { Ir, Source } from "@omniwidget/core"
-import { CountdownWidget, daysUntil, order, progress, remaining, toInstant } from "../src/widget.ts"
+import { CountdownWidget, daysUntil, order, progress, relevance, remaining, toInstant } from "../src/widget.ts"
 import { Platform } from "@omniwidget/core"
 /** Provides the platform for the current runtime (Bun under `bun test`). */
 const runPromise = <A, E>(effect: Effect.Effect<A, E, Platform.Services>) =>
@@ -84,4 +84,19 @@ test("invalid settings are rejected", async () => {
     const r = await runPromise(Effect.result(Source.build(CountdownWidget, "small", settings)))
     expect(r._tag).toBe("Failure")
   }
+})
+
+test("relevance rises as the next event nears, for Smart Stacks", () => {
+  const HOUR = 3_600_000
+  const at = (h: number) => relevance(NOW, { name: "x", at: NOW + h * HOUR })
+  expect(at(2)).toBe(1)
+  expect(at(-6)).toBe(1)
+  expect(at(-13)).toBe(0)
+  expect(at(36)).toBe(0.5)
+  expect(at(7 * 24)).toBeLessThan(0.2)
+  expect(at(30 * 24)).toBeLessThan(at(7 * 24))
+  expect(relevance(NOW, undefined)).toBe(0)
+  const widget = Source.render(CountdownWidget, CountdownWidget.sample!, "medium")
+  expect(widget.relevance).toBe(relevance(NOW, CountdownWidget.sample!.events[0]))
+  expect(widget.relevance).toBeGreaterThan(0.2)
 })

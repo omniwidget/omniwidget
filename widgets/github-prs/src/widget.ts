@@ -162,8 +162,19 @@ const section = (title: string, total: number, items: ReadonlyArray<PullRequest>
     ${items.length ? `<ul>${items.slice(0, n).map((p) => item(p, accessory(p))).join("")}</ul>` : `<p data-tone="muted">${empty}</p>`}
   </div>`
 
+/**
+ * Smart Stack relevance (0–1): high while reviews wait on you (more with each
+ * one), middling when your own PRs need attention (failing or changes
+ * requested), low when there is nothing to do.
+ */
+export const relevance = (d: PrsData): number => {
+  if (d.toReview.total > 0) return Math.min(10, 5 + d.toReview.total) / 10
+  const c = counts(d.mine.items)
+  return c.failing + c.changes > 0 ? 0.4 : 0.1
+}
+
 export const view = (d: PrsData, size: Ir.Size): string => {
-  const open = `<ow-widget title="GitHub PRs" background="#F6F8FA" foreground="#1F2328">`
+  const open = `<ow-widget title="GitHub PRs" relevance="${relevance(d)}" background="#F6F8FA" foreground="#1F2328">`
   const reviewAcc = (p: PullRequest) => ciMark(p.ci)
   const mineAcc = (p: PullRequest) => [ciMark(p.ci), reviewText(p.review)].filter(Boolean).join(" ")
   switch (size) {

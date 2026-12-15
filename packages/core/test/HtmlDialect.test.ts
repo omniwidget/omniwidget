@@ -51,3 +51,16 @@ test("adapter interface and JSON Schema for agent tools", async () => {
   const doc = Schema.toJsonSchemaDocument(Widget)
   expect(JSON.stringify(doc)).toContain("Gauge")
 })
+
+test("<ow-widget relevance> is a fraction, clamped; absent or not a number leaves it out", () => {
+  const rel = (attr: string) => parse(`<ow-widget title="R"${attr}><p>x</p></ow-widget>`).relevance
+  expect(rel(` relevance="0.75"`)).toBe(0.75)
+  expect(rel(` relevance="1.8"`)).toBe(1)
+  expect(rel(` relevance="-2"`)).toBe(0)
+  expect(rel(` relevance=""`)).toBeUndefined()
+  expect(rel(` relevance="soon"`)).toBeUndefined()
+  expect(rel("")).toBeUndefined()
+  const w = parse(`<ow-widget relevance="0.4"><p>x</p></ow-widget>`)
+  expect(Schema.decodeUnknownSync(Widget)(JSON.parse(JSON.stringify(Schema.encodeSync(Widget)(w)))).relevance).toBe(0.4)
+  expect(() => Schema.decodeUnknownSync(Widget)({ id: "w", title: "", size: "small", relevance: 2, root: { _tag: "Text", text: "x" } })).toThrow()
+})

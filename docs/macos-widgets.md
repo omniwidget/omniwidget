@@ -50,6 +50,17 @@ OmniwidgetWidgets.appex ◀──reads── (sandboxed: the App Group is all it
   come from `<id>.<size>.raster/` for the layout drawn (`AppGroup.swift`,
   `GroupStore.document(_:family:)`).
 - Placeholder and gallery preview: a built-in sample sun widget.
+- **Content margins.** The layouts don't pad themselves in hosted mode, so
+  the extension keeps WidgetKit's content margins (no
+  `.contentMarginsDisabled()`, which suits widgets that draw edge to edge and
+  pad themselves). The families: systemSmall, Medium and Large draw the
+  matching widgetd layout; ExtraLarge draws the large one, wider.
+- **Relevance.** The entry's `TimelineEntry.relevance` is the IR's
+  `relevance` (0–1, `<ow-widget relevance>`), so a widget can say when it
+  matters (Countdown on the day, GitHub PRs while reviews wait) and Smart
+  Stacks can rotate it to the top. `AppIntentTimelineProvider.relevance()`
+  (macOS 15+) isn't used: it takes RelevanceKit contexts (dates, places),
+  not a score, and the IR has no such context yet.
 
 Code sharing: the app target compiles `apps/companion/Sources/OmniWidgetCompanion`
 directly (all but its `main.swift`, replaced by `apps/macos/App/main.swift`)
@@ -63,11 +74,45 @@ and links `apps/swift-render` as a local package. `swift build` in
 |---|---|
 | `OpenUrl` | `Link(destination: url)` around the button / list item |
 | `Prompt` | `Link` to `claude://claude.ai/new?q=<text>`: Claude opens a new chat with the prompt in the composer (not sent) |
-| `Run` | inert — WidgetKit can't run commands; widgets only run Links and App Intents, and a shell command from a widget tap isn't something we want anyway |
+| `SetState` | `Button(intent: SetWidgetStateIntent(…))` — paging, tabs, toggles ([below](#widget-local-state)) |
+| `Run` | `Link` to `omniwidget://run?instance=<id>&command=<text>`: Omniwidget.app shows the command and runs it only when you click **Run** (or copies it). The widget never runs anything |
 
-Both actions go through `ActionWrapper`, an environment value `OmniWidgetUI`
-now offers: hosts can make `Button` nodes and list items interactive; without
-one (owrender, panels) they're drawn but inert, as before.
+OpenUrl, Prompt and Run go through `ActionWrapper` and SetState through
+`StateButtonWrapper`, environment values `OmniWidgetUI` offers: hosts make
+`Button` nodes and list items interactive; without them (owrender) actions are
+drawn but inert and state buttons are plain SwiftUI buttons.
+
+**Run links.** Any app or web page can open an `omniwidget://` URL, so the app
+(`App/RunRequest.swift`) only offers a command that is a Run action in the
+instance's current IR (in any size it was built in, any state); anything else
+is refused with a warning. Commands run as you with `/bin/sh -c` in your home
+folder, like widgetd's shell sources, and the app shows the exit status and the
+end of the output. The scheme is registered in `App/Info.plist`; the companion's
+`AppDelegate.openURLs` hook hands the URL over.
+
+### Widget-local state
+
+Paging, tabs and toggles ([State](ir.md#state)) work in the widget, with the
+same rules as every other surface:
+
+- `SetWidgetStateIntent` (`Widgets/Intents.swift`) carries the instance id,
+  the family, the variable, the operation and the value (as text). It runs in
+  the extension's process, reads the family's layout from the App Group,
+  applies the action with `WidgetState.apply` (clamped to the bounds) and
+  stores the result. WidgetKit then reloads the timeline.
+- Values live in `<group>/state/<instance>.<family>.json` (one small JSON per
+  instance and family, written atomically; `Widgets/WidgetStateStore.swift`).
+  Each family keeps its own values, since each draws its own layout (a large
+  list pages differently from a medium one). The mirror never touches
+  `state/`.
+- The timeline provider loads the values into the entry, and the entry view
+  draws `WidgetView(doc, hosted: true, state: values)`: `Stack.when` and
+  `List.page` follow them, values that a refresh made invalid are normalized
+  (clamped or reset), a button at a bound is drawn disabled (not a button at
+  all) and a `set` button for the current value is drawn selected.
+- Two placed widgets showing the same instance in the same family share
+  their values (WidgetKit gives a widget no identity of its own beyond its
+  configuration).
 
 **Claude's URL scheme.** `/Applications/Claude.app/Contents/Info.plist` registers
 `claude:` (and an MSAL auth scheme). In the app's main-process bundle
@@ -168,9 +213,11 @@ installed as a login item.
 - Snapshot sizes are approximate (macOS widget sizes vary by display), and the
   desktop's vibrant/accented rendering mode (when windows cover the desktop)
   isn't simulated.
-- The extension's live behaviour on the desktop (entity picker, Links) was
-  verified only by building, signing, registration (`pluginkit`) and the
-  ImageRenderer snapshots, not by placing a widget.
+- The extension's live behaviour on the desktop (entity picker, Links, state
+  buttons, Run links, relevance) was verified only by building, signing,
+  registration (`pluginkit`), the App Intents metadata in the bundle and the
+  ImageRenderer snapshots, not by placing a widget and clicking it.
+- `--widget-snapshot` draws every state variable at its default.
 
 ## Not in the widget gallery?
 

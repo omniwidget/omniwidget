@@ -144,6 +144,27 @@ public enum WidgetState {
         guard let value = next(vars, normal[action.name], action) else { return true }
         return value == normal[action.name]
     }
+
+    /// Whether a `set` button sets its variable's current value (draw it selected, like a tab).
+    public static func isSelected(_ vars: [StateVar], _ values: StateValues, _ action: SetState) -> Bool {
+        guard action.op == "set", let value = action.value, vars.contains(where: { $0.name == action.name }) else { return false }
+        return normalize(vars, values)[action.name] == value
+    }
+
+    /// Whether a `Stack.when` condition holds. Conditions on undeclared variables never hold.
+    public static func holds(_ vars: [StateVar], _ values: StateValues, _ condition: StateCondition) -> Bool {
+        vars.contains { $0.name == condition.name } && normalize(vars, values)[condition.name] == condition.equals
+    }
+
+    /// The indexes of a paged list's items drawn: `[v × size, (v + 1) × size)` clipped to
+    /// `count`, where `v` is the (normalized) page variable; the first page when it isn't declared.
+    public static func pageRange(_ vars: [StateVar], _ values: StateValues, _ paging: Paging, count: Int) -> Range<Int> {
+        var page = 0
+        if case let .number(n)? = normalize(vars, values)[paging.name] { page = Swift.max(0, Int(n)) }
+        let size = Swift.max(1, paging.size)
+        let start = Swift.min(count, page * size)
+        return start..<Swift.min(count, start + size)
+    }
 }
 
 public struct ListItem: Decodable, Sendable {
@@ -388,10 +409,29 @@ public struct WidgetDocument: Decodable, Sendable {
     public let size: String
     public let appearance: Appearance?
     public let refresh: Double?
+    /// How relevant the widget is right now, 0–1 (WidgetKit Smart Stacks); nil means no opinion.
+    public let relevance: Double?
     /// Widget-local state variables (empty when the widget has none).
     public let state: [StateVar]?
     public let root: Node
 
     /// Every variable at its default.
     public var defaultState: StateValues { WidgetState.normalize(state ?? [], [:]) }
+}
+
+public extension Node {
+    /// Every `Run` command in the tree (buttons and list items, in every state).
+    var runCommands: [String] {
+        let fromItems = { (items: [ListItem]) in items.compactMap { item -> String? in
+            if case let .run(command)? = item.action { return command }
+            return nil
+        } }
+        switch self {
+        case let .stack(_, _, _, _, children): return children.flatMap(\.runCommands)
+        case let .raster(inner), let .conditional(_, inner): return inner.runCommands
+        case let .button(_, .run(command)): return [command]
+        case let .list(items), let .pagedList(items, _): return fromItems(items)
+        default: return []
+        }
+    }
 }

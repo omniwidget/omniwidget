@@ -4,6 +4,15 @@ import AppKit
 import SwiftUI
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    /// What to do with URLs the app is asked to open (`omniwidget://…`). Set by
+    /// Omniwidget.app (apps/macos/App/RunRequest.swift); the standalone companion
+    /// registers no URL scheme and leaves it nil.
+    @MainActor static var openURLs: (@MainActor ([URL]) -> Void)?
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        MainActor.assumeIsolated { Self.openURLs?(urls) }
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
         MainActor.assumeIsolated {

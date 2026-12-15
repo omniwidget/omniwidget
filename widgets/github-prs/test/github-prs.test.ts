@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test"
 import { Effect, Schema } from "effect"
 import { Ir, Source } from "@omniwidget/core"
-import { ci, decodeResponse, fromResponse, GithubPrsWidget, review, searches } from "../src/widget.ts"
+import { ci, decodeResponse, fromResponse, GithubPrsWidget, relevance, review, searches } from "../src/widget.ts"
 import { Platform } from "@omniwidget/core"
 /** Provides the platform for the current runtime (Bun under `bun test`). */
 const runPromise = <A, E>(effect: Effect.Effect<A, E, Platform.Services>) =>
@@ -75,4 +75,18 @@ test("invalid settings are rejected", async () => {
     const r = await runPromise(Effect.result(Source.build(GithubPrsWidget, "small", s)))
     expect(r._tag).toBe("Failure")
   }
+})
+
+test("relevance is high while reviews wait, for Smart Stacks", () => {
+  const pr = (ci: "passing" | "failing", review: "approved" | "changes") =>
+    ({ repo: "o/r", number: 1, title: "t", url: "https://github.com/o/r/pull/1", author: "a", isDraft: false, ci, review }) as const
+  const data = (toReview: number, mine: ReadonlyArray<ReturnType<typeof pr>>) =>
+    ({ toReview: { total: toReview, items: [] }, mine: { total: mine.length, items: mine } })
+  expect(relevance(data(1, []))).toBe(0.6)
+  expect(relevance(data(3, []))).toBe(0.8)
+  expect(relevance(data(12, []))).toBe(1)
+  expect(relevance(data(0, [pr("failing", "approved")]))).toBe(0.4)
+  expect(relevance(data(0, [pr("passing", "approved")]))).toBe(0.1)
+  const sample = GithubPrsWidget.sample!
+  expect(Source.render(GithubPrsWidget, sample, "small").relevance).toBe(relevance(sample))
 })

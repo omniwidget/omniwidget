@@ -8,7 +8,7 @@ few `data-` attributes and a handful of `ow-` elements.
 ## Root
 
 ```html
-<ow-widget title="Sunrise & Sunset" size="medium" refresh="60"
+<ow-widget title="Sunrise & Sunset" size="medium" refresh="60" relevance="0.3"
            background="#A7CDEF" foreground="#11243B">
   …
 </ow-widget>
@@ -20,6 +20,7 @@ few `data-` attributes and a handful of `ow-` elements.
 | `title` | `Widget.title` | shown by hosts in galleries and settings |
 | `size` | `Widget.size` | `small`, `medium` (default), `large`, `wide` |
 | `refresh` | `Widget.refresh` | seconds, positive |
+| `relevance` | `Widget.relevance` | 0–1, how much the widget matters right now (WidgetKit Smart Stacks rotate the most relevant to the top); clamped to 0–1, left out when empty or not a number. Templatable: `relevance="{{score}}"` |
 | `background`, `foreground` | `Widget.appearance` | CSS colors; muted text is derived from the foreground |
 
 Without `<ow-widget>`, the whole document is the root.
@@ -178,7 +179,10 @@ along it — day bars, timelines, progress through a window.
 | `data-set="…"` | SetState — changes widget-local state ([below](#state-paging-tabs-toggles)) |
 
 On `<button>` and `<a>` an action makes a Button; on `<li>` it makes the list
-item tappable.
+item tappable. In macOS widgets (WidgetKit) every action works: links and
+prompts open directly, `data-set` runs an App Intent in the widget, and
+`data-run` opens Omniwidget.app, which shows the command and runs it only
+after the user confirms ([macOS widgets](macos-widgets.md#actions)).
 
 ## State: paging, tabs, toggles
 

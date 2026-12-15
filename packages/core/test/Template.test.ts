@@ -166,3 +166,12 @@ describe("check", () => {
     expect(w).not.toContain(`"title"`)
   })
 })
+
+describe("relevance from data", () => {
+  test("<ow-widget relevance> takes a template value; non-numbers drop it", () => {
+    const html = `<ow-widget title="PRs" relevance="{{score}}"><p>{{n}}</p></ow-widget>`
+    expect(HtmlDialect.parse(r(html, { score: 0.8, n: 3 })).relevance).toBe(0.8)
+    expect(HtmlDialect.parse(r(html, { score: 4 })).relevance).toBe(1)
+    expect(HtmlDialect.parse(r(html, {})).relevance).toBeUndefined()
+  })
+})

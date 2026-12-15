@@ -93,13 +93,7 @@ struct StateContext: Sendable {
     var values: StateValues = [:]
     var set: (@MainActor @Sendable (SetState) -> Void)? = nil
 
-    func holds(_ c: StateCondition) -> Bool {
-        vars.contains { $0.name == c.name } && values[c.name] == c.equals
-    }
-    func page(_ p: Paging) -> Int {
-        if case let .number(n)? = values[p.name] { return Int(n) }
-        return 0
-    }
+    func holds(_ c: StateCondition) -> Bool { WidgetState.holds(vars, values, c) }
 }
 
 private struct StateContextKey: EnvironmentKey { static let defaultValue = StateContext() }
@@ -229,7 +223,7 @@ struct NodeView: View {
     @ViewBuilder
     func stateControl(_ action: SetState, _ content: some View) -> some View {
         let noop = WidgetState.isNoop(state.vars, state.values, action)
-        let selected = action.op == "set" && noop && action.value != nil && state.values[action.name] == action.value
+        let selected = WidgetState.isSelected(state.vars, state.values, action)
         let drawn = content.opacity(noop && !selected ? 0.35 : 1)
         if noop {
             drawn
@@ -242,10 +236,6 @@ struct NodeView: View {
         }
     }
 
-    func isSelected(_ action: SetState) -> Bool {
-        action.op == "set" && action.value != nil && state.values[action.name] == action.value
-            && state.vars.contains { $0.name == action.name }
-    }
 
     func listRows(_ items: [ListItem]) -> some View {
         VStack(spacing: 9) {
@@ -337,12 +327,11 @@ struct NodeView: View {
         case let .list(items):
             listRows(items)
         case let .pagedList(items, paging):
-            let start = state.vars.contains { $0.name == paging.name } ? max(0, state.page(paging)) * paging.size : 0
-            listRows(Array(items.dropFirst(start).prefix(paging.size)))
+            listRows(Array(items[WidgetState.pageRange(state.vars, state.values, paging, count: items.count)]))
         case let .conditional(condition, inner):
             if state.holds(condition) { NodeView(node: inner, path: path, fill: fill) }
         case let .stateButton(label, action):
-            let selected = isSelected(action)
+            let selected = WidgetState.isSelected(state.vars, state.values, action)
             stateControl(action, Text(label).font(.system(size: 15, weight: .semibold)).padding(.horizontal, 12).padding(.vertical, 5)
                 .foregroundStyle(selected ? bg : fg)
                 .background(selected ? fg : fg.opacity(0.12), in: Capsule()))

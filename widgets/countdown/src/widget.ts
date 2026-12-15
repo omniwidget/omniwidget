@@ -135,12 +135,25 @@ const planPrompt = (d: CountdownData, e: Countdown) => {
   return `Help me plan what's left before ${e.name} on ${dateLabel(e.at, d.timeZone, true)} (${r.value} ${r.unit} to go).`
 }
 
+/**
+ * Smart Stack relevance (0–1) of the next event: 1 on the day (from 12 hours
+ * before to 12 hours after), then falling with distance — 0.5 a day ahead,
+ * about 0.13 a week ahead; 0 once it's past.
+ */
+export const relevance = (now: number, e: Countdown | undefined): number => {
+  if (e === undefined) return 0
+  const ms = e.at - now
+  if (ms < -DAY / 2) return 0
+  if (ms <= DAY / 2) return 1
+  return Math.round(100 / (1 + (ms - DAY / 2) / DAY)) / 100
+}
+
 const empty = `<ow-widget title="Countdown" background="#FFF1E0" foreground="#4A2511"><div data-justify="between"><h3>Countdown</h3><p data-tone="muted">Add a date in settings</p></div></ow-widget>`
 
 export const view = (d: CountdownData, size: Ir.Size): string => {
   const next = d.events[0]
   if (next === undefined) return empty
-  const open = `<ow-widget title="Countdown" background="#FFF1E0" foreground="#4A2511">`
+  const open = `<ow-widget title="Countdown" relevance="${relevance(d.now, next)}" background="#FFF1E0" foreground="#4A2511">`
   const name = esc(next.name)
   const button = `<button data-prompt="${esc(planPrompt(d, next))}">Help me plan</button>`
   switch (size) {

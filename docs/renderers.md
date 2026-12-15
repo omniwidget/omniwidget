@@ -159,41 +159,44 @@ the host stores them and draws again. `owrender widget.json out.png 2
 
 A widget can't run closures, so a host passes the values in and turns state
 buttons into App Intent buttons with `\.owStateButtonWrapper`. The intent
-stores the new values (in the App Group, per instance) and WidgetKit reloads
-the timeline, which draws the widget again with them. A sketch for
-`apps/macos` (not built in this repository yet):
+stores the new values (in the App Group, per instance and family) and
+WidgetKit reloads the timeline, which draws the widget again with them.
+`apps/macos` does this (`Widgets/Intents.swift`, `Widgets/WidgetStateStore.swift`;
+see [macOS widgets](macos-widgets.md#widget-local-state)); in outline:
 
 ```swift
-struct SetWidgetState: AppIntent {
+struct SetWidgetStateIntent: AppIntent {
     static let title: LocalizedStringResource = "Change widget view"
     @Parameter(title: "Instance") var instance: String
+    @Parameter(title: "Family") var family: String     // each family keeps its own values
     @Parameter(title: "Name") var name: String
     @Parameter(title: "Op") var op: String          // set | inc | dec | toggle
     @Parameter(title: "Value") var value: String?   // StateValue.stringValue, for set
     init() {}
-    init(instance: String, action: SetState) {
-        self.instance = instance; name = action.name; op = action.op; value = action.value?.stringValue
+    init(instance: String, family: String, action: SetState) {
+        self.instance = instance; self.family = family
+        name = action.name; op = action.op; value = action.value?.stringValue
     }
     func perform() async throws -> some IntentResult {
-        let doc = try loadDocument(instance)                       // the instance's IR
+        let doc = try loadDocument(instance, family)               // the family's layout
         let vars = doc.state ?? []
         let parsed = vars.first { $0.name == name }.flatMap { v in value.flatMap(v.value(from:)) }
-        let next = WidgetState.apply(vars, loadState(instance), SetState(name: name, op: op, value: parsed))
-        saveState(instance, next)                                  // App Group defaults, keyed by instance
+        let next = WidgetState.apply(vars, loadState(instance, family), SetState(name: name, op: op, value: parsed))
+        try saveState(next, instance, family)                      // <group>/state/<instance>.<family>.json
         return .result()                                           // WidgetKit reloads the timeline
     }
 }
 
 // In the entry view:
-WidgetView(doc, hosted: true, state: loadState(instance))
+WidgetView(doc, hosted: true, state: loadState(instance, family))
     .environment(\.owStateButtonWrapper, StateButtonWrapper { action, label in
-        AnyView(Button(intent: SetWidgetState(instance: instance, action: action)) { label }.buttonStyle(.plain))
+        AnyView(Button(intent: SetWidgetStateIntent(instance: instance, family: family, action: action)) { label }.buttonStyle(.plain))
     })
 ```
 
 Interactive widgets need macOS 14 / iOS 17. Keep the state keyed by instance
 and normalize it on load (`WidgetState.normalize`), since a refresh can change
-the IR under it.
+the IR under it. The iOS extension doesn't have state buttons yet.
 
 ## Rasterizing (fidelity level 3)
 

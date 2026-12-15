@@ -1,0 +1,51 @@
+{
+  "comment": "Widget-local state semantics shared by packages/core/src/State.ts and WidgetState in apps/swift-render (OmniWidgetUI). Both test suites read this file, so every surface (web, companion, WidgetKit) agrees.",
+  "vars": [
+    { "name": "page", "type": "number", "default": 0, "min": 0, "max": 2 },
+    { "name": "tab", "type": "string", "default": "day", "options": ["day", "week", "month"] },
+    { "name": "open", "type": "boolean", "default": false }
+  ],
+  "normalize": [
+    { "values": {}, "expect": { "page": 0, "tab": "day", "open": false } },
+    { "values": { "page": 7, "tab": "year", "open": "yes" }, "expect": { "page": 2, "tab": "day", "open": false } },
+    { "values": { "page": -3, "tab": "week", "open": true, "gone": 1 }, "expect": { "page": 0, "tab": "week", "open": true } },
+    { "values": { "page": 1.4 }, "expect": { "page": 1, "tab": "day", "open": false } },
+    { "values": { "page": "1" }, "expect": { "page": 0, "tab": "day", "open": false } }
+  ],
+  "apply": [
+    { "values": {}, "action": { "name": "page", "op": "inc" }, "expect": { "page": 1, "tab": "day", "open": false }, "noop": false },
+    { "values": { "page": 2 }, "action": { "name": "page", "op": "inc" }, "expect": { "page": 2, "tab": "day", "open": false }, "noop": true },
+    { "values": { "page": 0 }, "action": { "name": "page", "op": "dec" }, "expect": { "page": 0, "tab": "day", "open": false }, "noop": true },
+    { "values": { "page": 9 }, "action": { "name": "page", "op": "dec" }, "expect": { "page": 1, "tab": "day", "open": false }, "noop": false },
+    { "values": {}, "action": { "name": "page", "op": "set", "value": 2 }, "expect": { "page": 2, "tab": "day", "open": false }, "noop": false },
+    { "values": {}, "action": { "name": "page", "op": "set", "value": 5 }, "expect": { "page": 0, "tab": "day", "open": false }, "noop": true },
+    { "values": {}, "action": { "name": "page", "op": "toggle" }, "expect": { "page": 0, "tab": "day", "open": false }, "noop": true },
+    { "values": {}, "action": { "name": "tab", "op": "inc" }, "expect": { "page": 0, "tab": "week", "open": false }, "noop": false },
+    { "values": { "tab": "month" }, "action": { "name": "tab", "op": "inc" }, "expect": { "page": 0, "tab": "month", "open": false }, "noop": true },
+    { "values": { "tab": "week" }, "action": { "name": "tab", "op": "dec" }, "expect": { "page": 0, "tab": "day", "open": false }, "noop": false },
+    { "values": {}, "action": { "name": "tab", "op": "set", "value": "week" }, "expect": { "page": 0, "tab": "week", "open": false }, "noop": false },
+    { "values": { "tab": "week" }, "action": { "name": "tab", "op": "set", "value": "week" }, "expect": { "page": 0, "tab": "week", "open": false }, "noop": true },
+    { "values": {}, "action": { "name": "tab", "op": "set", "value": "year" }, "expect": { "page": 0, "tab": "day", "open": false }, "noop": true },
+    { "values": {}, "action": { "name": "open", "op": "toggle" }, "expect": { "page": 0, "tab": "day", "open": true }, "noop": false },
+    { "values": { "open": true }, "action": { "name": "open", "op": "toggle" }, "expect": { "page": 0, "tab": "day", "open": false }, "noop": false },
+    { "values": { "open": true }, "action": { "name": "open", "op": "inc" }, "expect": { "page": 0, "tab": "day", "open": true }, "noop": true },
+    { "values": { "open": true }, "action": { "name": "open", "op": "dec" }, "expect": { "page": 0, "tab": "day", "open": false }, "noop": false },
+    { "values": {}, "action": { "name": "open", "op": "set", "value": true }, "expect": { "page": 0, "tab": "day", "open": true }, "noop": false },
+    { "values": {}, "action": { "name": "missing", "op": "inc" }, "expect": { "page": 0, "tab": "day", "open": false }, "noop": true }
+  ],
+  "holds": [
+    { "values": {}, "when": { "name": "tab", "equals": "day" }, "expect": true },
+    { "values": { "tab": "week" }, "when": { "name": "tab", "equals": "day" }, "expect": false },
+    { "values": { "tab": "nope" }, "when": { "name": "tab", "equals": "day" }, "expect": true },
+    { "values": { "page": 5 }, "when": { "name": "page", "equals": 2 }, "expect": true },
+    { "values": {}, "when": { "name": "open", "equals": false }, "expect": true },
+    { "values": {}, "when": { "name": "missing", "equals": false }, "expect": false }
+  ],
+  "pages": [
+    { "values": {}, "page": { "name": "page", "size": 3 }, "count": 7, "expect": [0, 1, 2] },
+    { "values": { "page": 1 }, "page": { "name": "page", "size": 3 }, "count": 7, "expect": [3, 4, 5] },
+    { "values": { "page": 2 }, "page": { "name": "page", "size": 3 }, "count": 7, "expect": [6] },
+    { "values": { "page": 9 }, "page": { "name": "page", "size": 3 }, "count": 4, "expect": [] },
+    { "values": { "page": 1 }, "page": { "name": "missing", "size": 2 }, "count": 5, "expect": [0, 1] }
+  ]
+}

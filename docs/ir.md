@@ -13,6 +13,7 @@ object (`_tag`). Optional fields are left out, never `null`.
 | `size` | `"small" \| "medium" \| "large" \| "wide"` | 170×170, 364×170, 364×382, 540×170 points |
 | `appearance?` | `{ background?, foreground? }` | CSS colors |
 | `refresh?` | number > 0 | seconds |
+| `relevance?` | Fraction | how much the widget matters right now; WidgetKit Smart Stacks rotate the most relevant to the top (`TimelineEntry.relevance`). Other surfaces ignore it. Absent: no opinion |
 | `state?` | StateVar[] | widget-local state; names unique (see [State](#state)) |
 | `root` | Node | |
 
@@ -128,9 +129,13 @@ Values that stop being valid after a refresh (a list got shorter) are clamped
 or reset to the default.
 
 The semantics live in one place, `packages/core/src/State.ts` (mirrored as
-`WidgetState` in Swift): `domain`, `normalize`, `apply`, `isNoop`, and
-`resolve(widget, values)`, which turns a stateful widget into a plain one with
-the given values (default: the defaults).
+`WidgetState` in Swift): `domain`, `normalize`, `apply`, `isNoop`, `holds`,
+and `resolve(widget, values)`, which turns a stateful widget into a plain one
+with the given values (default: the defaults). Swift adds `isSelected` and
+`pageRange`, used by every SwiftUI host (companion panels, owrender, the
+WidgetKit extension). Both sides are tested against the same cases,
+`packages/core/test/fixtures/state/cases.json` (`bun test packages/core`,
+`swift test` in `apps/swift-render`).
 
 ```json
 { "_tag": "Stack", "direction": "horizontal", "children": [

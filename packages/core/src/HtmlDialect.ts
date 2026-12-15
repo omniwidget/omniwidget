@@ -24,7 +24,7 @@
  *   anything else (other svg, canvas, script, custom elements) → Html (raw subtree)
  *
  * `data-tone` sets the tone on any node that has one. The root may be
- * <ow-widget title size refresh background foreground>…</ow-widget>; otherwise the whole document is
+ * <ow-widget title size refresh relevance background foreground>…</ow-widget>; otherwise the whole document is
  * the root. Partial (streaming) input parses too: htmlparser2 closes open tags,
  * so each chunk yields a valid, growing tree.
  */
@@ -322,6 +322,15 @@ const simplify = (node: Node): Node =>
       : { ...node, children: node.children.map(simplify) }
     : node
 
+/**
+ * `<ow-widget relevance>`: a number, clamped to 0–1 (templates fill it from
+ * data, which may overshoot). Empty or not a number: absent.
+ */
+export const parseRelevance = (value: string | undefined): number | undefined => {
+  const n = value === undefined || value.trim() === "" ? Number.NaN : Number(value)
+  return Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : undefined
+}
+
 export const parse = (html: string, fallbackId = "widget"): Widget => {
   const doc = parseDocument(html, { decodeEntities: true, lowerCaseTags: true, recognizeSelfClosing: true })
   const root = doc.children.find((c): c is Element => isTag(c) && c.name === "ow-widget")
@@ -330,11 +339,13 @@ export const parse = (html: string, fallbackId = "widget"): Widget => {
   const a = root?.attribs ?? {}
   const size = a.size === "small" || a.size === "large" || a.size === "wide" ? a.size : "medium"
   const refresh = Number(a.refresh)
+  const relevance = parseRelevance(a.relevance)
   return new Widget({
     id: a.id || fallbackId,
     title: a.title ?? "",
     size,
     ...(Number.isFinite(refresh) && refresh > 0 ? { refresh } : {}),
+    ...(relevance !== undefined ? { relevance } : {}),
     ...(a.background || a.foreground
       ? { appearance: { ...withKey("background", a.background || undefined), ...withKey("foreground", a.foreground || undefined) } }
       : {}),

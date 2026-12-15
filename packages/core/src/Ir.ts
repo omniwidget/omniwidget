@@ -366,6 +366,12 @@ export class Widget extends Schema.Class<Widget>("@omniwidget/core/Widget")({
   })),
   /** Seconds between data refreshes; absent means static. */
   refresh: Schema.optionalKey(Schema.Finite.check(Schema.isGreaterThan(0))),
+  /**
+   * How relevant the widget is right now, 0–1 (a countdown near its date, PRs
+   * waiting for review). Hosts that rotate widgets (WidgetKit Smart Stacks)
+   * use it; others ignore it. Absent means no opinion.
+   */
+  relevance: Schema.optionalKey(Fraction),
   /** Widget-local state variables, with unique names. */
   state: Schema.optionalKey(Schema.Array(StateVar).check(Schema.makeFilter((vars) =>
     new Set(vars.map((v) => v.name)).size === vars.length ? undefined : "state variable names must be unique"
