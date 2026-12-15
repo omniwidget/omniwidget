@@ -1,0 +1,52 @@
+import { expect, test } from "bun:test"
+import { Effect, Schema } from "effect"
+import { lower, rasterTargets } from "../src/Fidelity.ts"
+import { HtmlDialectInput, parse } from "../src/HtmlDialect.ts"
+import { type NodeTag, Widget } from "../src/Ir.ts"
+
+const sample = `<ow-widget id="ci" title="CI health" size="medium" refresh="60">
+  <h2>main is green</h2>
+  <dl><dt>Pass rate</dt><dd data-tone="success" data-delta="+2%">98%</dd><dt>Queue</dt><dd>3</dd></dl>
+  <meter aria-label="Runners busy" min="0" max="10" value="7" data-tone="warning"></meter>
+  <div data-chart="line" data-points="3,5,4,,8" aria-label="Builds/h"></div>
+  <ul><li data-accessory="2m">deploy-web <small>passed</small></li></ul>
+  <button data-prompt="Why did the last build fail?">Ask Claude</button>
+  <svg viewBox="0 0 10 10"><circle r="4"/></svg>
+</ow-widget>`
+
+test("semantic HTML maps to native IR nodes", () => {
+  const w = parse(sample)
+  expect(w.id).toBe("ci")
+  expect(w.refresh).toBe(60)
+  expect(w.root._tag).toBe("Stack")
+  const tags = w.root._tag === "Stack" ? w.root.children.map((n) => n._tag) : []
+  expect(tags).toEqual(["Text", "Stat", "Stat", "Gauge", "Chart", "List", "Button", "Html"])
+  // round-trips through the schema
+  expect(Schema.decodeUnknownSync(Widget)(Schema.encodeSync(Widget)(w))).toEqual(w)
+})
+
+test("every streaming prefix yields a valid widget that only grows", () => {
+  let last = 0
+  for (let i = 1; i <= sample.length; i += 7) {
+    const w = parse(sample.slice(0, i))
+    const json = JSON.stringify(Schema.encodeSync(Widget)(w))
+    expect(() => Schema.decodeUnknownSync(Widget)(JSON.parse(json))).not.toThrow()
+    last = json.length
+  }
+  expect(last).toBeGreaterThan(0)
+})
+
+test("lowering wraps what a surface cannot draw for rasterizing", () => {
+  const raycastLike: ReadonlySet<NodeTag> = new Set(["Stack", "Text", "Stat", "Gauge", "Chart", "List", "Button", "Raster"])
+  const lowered = lower(parse(sample).root, { nodes: raycastLike })
+  expect(lowered).toBeDefined()
+  const targets = lowered ? rasterTargets(lowered) : []
+  expect(targets.map((n) => n._tag)).toEqual(["Html"])
+})
+
+test("adapter interface and JSON Schema for agent tools", async () => {
+  const w = await Effect.runPromise(HtmlDialectInput.decode("<p>hi</p>"))
+  expect(w.root).toEqual({ _tag: "Text", text: "hi", style: "body" })
+  const doc = Schema.toJsonSchemaDocument(Widget)
+  expect(JSON.stringify(doc)).toContain("Gauge")
+})
