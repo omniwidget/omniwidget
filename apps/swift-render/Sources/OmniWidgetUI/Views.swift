@@ -1,8 +1,26 @@
 // SwiftUI output adapter: draws the omniwidget IR with native views. The same
 // views back owrender, the companion app and the WidgetKit extension
 // (apps/macos), which uses `WidgetView(doc, hosted: true)`.
-import AppKit
 import SwiftUI
+#if canImport(AppKit)
+import AppKit
+typealias PlatformImage = NSImage
+extension NSImage {
+    static func load(_ url: URL) -> NSImage? { NSImage(contentsOf: url) }
+    var pixelSize: CGSize {
+        representations.first.map { CGSize(width: $0.pixelsWide, height: $0.pixelsHigh) } ?? size
+    }
+    var swiftUI: Image { Image(nsImage: self) }
+}
+#else
+import UIKit
+typealias PlatformImage = UIImage
+extension UIImage {
+    static func load(_ url: URL) -> UIImage? { UIImage(contentsOfFile: url.path) }
+    var pixelSize: CGSize { CGSize(width: size.width * scale, height: size.height * scale) }
+    var swiftUI: Image { Image(uiImage: self) }
+}
+#endif
 
 public let widgetSizes: [String: CGSize] = [
     "small": CGSize(width: 170, height: 170),
@@ -348,9 +366,9 @@ struct NodeView: View {
     @Environment(\.owRasterDirectory) private var rasterDirectory
 
     /// This node's snapshot, `<owRasterDirectory>/<path>.png`, if the host made one.
-    var rasterImage: NSImage? {
+    var rasterImage: PlatformImage? {
         guard let rasterDirectory else { return nil }
-        return NSImage(contentsOf: rasterDirectory.appendingPathComponent("\(rasterPathName(path)).png"))
+        return PlatformImage.load(rasterDirectory.appendingPathComponent("\(rasterPathName(path)).png"))
     }
 
     @ViewBuilder
@@ -399,11 +417,11 @@ struct NodeView: View {
 /// A 2x snapshot drawn at its point size (pixels / 2), shrunk to fit if the
 /// space is smaller; never enlarged.
 struct RasterImage: View {
-    let image: NSImage
+    let image: PlatformImage
     var body: some View {
-        let px = image.representations.first.map { CGSize(width: $0.pixelsWide, height: $0.pixelsHigh) } ?? image.size
+        let px = image.pixelSize
         let pt = CGSize(width: px.width / 2, height: px.height / 2)
-        Image(nsImage: image)
+        image.swiftUI
             .resizable()
             .interpolation(.high)
             .aspectRatio(contentMode: .fit)

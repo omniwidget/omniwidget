@@ -3,6 +3,9 @@
 // state-json sets widget-local state, e.g. '{"week":1}' (default: the defaults).
 // Raster snapshots are read from widgetd's raster directory next to the JSON
 // (`<id>.<size>.raster/<path>.png`) when it exists.
+// macOS only (AppKit for PNG encoding); on other platforms it's an empty stub
+// so the package still builds there.
+#if canImport(AppKit)
 import AppKit
 import OmniWidgetUI
 import SwiftUI
@@ -31,3 +34,4 @@ MainActor.assumeIsolated {
         exit(1)
     }
 }
+#endif

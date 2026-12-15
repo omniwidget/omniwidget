@@ -3,7 +3,9 @@ import PackageDescription
 
 let package = Package(
     name: "OmniWidgetUI",
-    platforms: [.macOS(.v14)],
+    // OmniWidgetUI also builds for iOS (apps/ios); owrender is macOS-only and
+    // compiles to a stub elsewhere.
+    platforms: [.macOS(.v14), .iOS(.v18)],
     products: [
         .library(name: "OmniWidgetUI", targets: ["OmniWidgetUI"]),
         .executable(name: "owrender", targets: ["owrender"])

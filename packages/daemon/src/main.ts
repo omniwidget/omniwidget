@@ -8,6 +8,8 @@
  *   bun packages/daemon/src/main.ts login <server>      sign in to an OAuth MCP server from mcp.json
  *   bun packages/daemon/src/main.ts logout <server>     forget that sign-in (Keychain)
  *   bun packages/daemon/src/main.ts logins              which HTTP servers are signed in
+ *   bun packages/daemon/src/main.ts sync                … plus the read-only sync endpoint for iOS (Sync.ts)
+ *   bun packages/daemon/src/main.ts sync pair           print the pairing code; `sync reset-token` rotates it
  *   OMNIWIDGET_DATA_DIR=/tmp/ow bun packages/daemon/src/main.ts
  *
  * `<id>` is an instance id from instances.json or a saved widget's id.
@@ -18,6 +20,7 @@ import { DataDir, layer } from "./Daemon.ts"
 import { Files } from "./Files.ts"
 import { HttpServer, McpConfigJson, mcpConfigPath } from "./McpServers.ts"
 import { McpAuth } from "./OAuth.ts"
+import * as Sync from "./Sync.ts"
 
 const [command, id] = process.argv.slice(2)
 
@@ -35,7 +38,7 @@ const cli = (effect: Effect.Effect<void, unknown>) =>
     }
   )
 
-const usage = "usage: widgetd [list-pending | approve <id> | revoke <id> | login <server> | logout <server> | logins]"
+const usage = "usage: widgetd [list-pending | approve <id> | revoke <id> | login <server> | logout <server> | logins | sync [pair | reset-token]]"
 
 /** The HTTP entries of mcp.json. */
 const httpServers = (files: Files["Service"], dir: string) =>
@@ -108,11 +111,18 @@ if (command === "list-pending") {
       }
     })
   ))
-} else if (command !== undefined) {
+} else if (command === "sync" && id !== undefined) {
+  cli(Effect.gen(function*() {
+    if (!(yield* Sync.cli(id))) {
+      console.error(usage)
+      process.exit(2)
+    }
+  }).pipe(Effect.provide(Layer.merge(Files.layer, DataDir.layer))))
+} else if (command !== undefined && command !== "sync") {
   console.error(usage)
   process.exit(2)
 } else {
-  const fiber = Effect.runFork(Layer.launch(layer))
+  const fiber = Effect.runFork(Layer.launch(command === "sync" || Sync.enabledByEnv() ? Sync.withSync(layer) : layer))
 
   const shutdown = () => {
     Effect.runPromise(Fiber.interrupt(fiber)).finally(() => process.exit(0))
