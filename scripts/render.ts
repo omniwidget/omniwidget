@@ -27,6 +27,9 @@ const only = option("--only")?.split(",")
 const out = args.find((a, i) => !a.startsWith("--") && args[i - 1] !== "--only") ?? "out"
 const useSample = flag("--sample")
 const owrender = `${import.meta.dir}/../apps/swift-render/.build/release/owrender`
+// The SwiftUI step is optional: without the binary (not macOS, or not built) only the web gallery is written.
+const hasOwrender = await Bun.file(owrender).exists()
+if (!hasOwrender) console.warn(`owrender not built (cd apps/swift-render && swift build -c release); skipping SwiftUI PNGs`)
 
 /** File name prefix; the sun keeps "sun-" because the site links its PNGs by that name. */
 const fileKey = (w: AnyWidgetSource) => (w.id === "sunrise-sunset" ? "sun" : w.id)
@@ -56,6 +59,7 @@ const program = Effect.gen(function*() {
       const base = `${out}/${fileKey(w)}-${size}`
       yield* Effect.promise(() => Bun.write(`${base}.json`, JSON.stringify(Schema.encodeSync(Ir.Widget)(widget), null, 2)))
       tiles.push(`<figure>${render(widget)}<figcaption>${size}</figcaption></figure>`)
+      if (!hasOwrender) continue
       const proc = Bun.spawnSync([owrender, `${base}.json`, `${base}-swiftui.png`, "2"])
       if (proc.exitCode === 0) pngs.push(`${base}-swiftui.png`)
       else yield* Effect.logWarning(`owrender ${w.id} ${size}: ${proc.stderr.toString()}`)

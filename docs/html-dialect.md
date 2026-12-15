@@ -51,7 +51,7 @@ and `<nav>` become a **Stack**.
 |---|---|---|
 | `data-direction` | `vertical`, `horizontal` | `vertical` |
 | `data-gap` | number (points) | 8 |
-| `data-align` | `start`, `center`, `end`, `baseline` (cross axis) | `start` |
+| `data-align` | `start`, `center`, `end`, `baseline` (cross axis) | rows: `center` (like SwiftUI's `HStack`); columns: `start` |
 | `data-justify` | `start`, `between`, `end` (main axis) | `start` |
 
 ```html
