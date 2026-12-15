@@ -174,9 +174,22 @@ installed as a login item.
 
 ## Not in the widget gallery?
 
-The gallery hides an extension when several copies of it are registered
-(Xcode build folders, old worktrees). `./build.sh install` unregisters its
-build output and registers `~/Applications/Omniwidget.app`; check with
-`pluginkit -m -v -i dev.omniwidget.app.widgets` (one entry, marked `+`).
-If the gallery still doesn't list Omniwidget, close it and run
-`killall chronod NotificationCenter` (both restart on their own).
+What got it listed on the first machine, in order (which step mattered isn't
+known):
+
+1. One registered copy. Xcode build folders and old worktrees register their
+   own Omniwidget.app with the same bundle ids. `./build.sh install`
+   unregisters its build output and registers the installed app (in
+   `/Applications` if a copy is there, else `~/Applications`); check with
+   `pluginkit -m -v -i dev.omniwidget.app.widgets` (one entry, marked `+`).
+2. `killall chronod NotificationCenter` (both restart on their own), then
+   relaunch Omniwidget.app and reopen the gallery.
+
+`chronod` logs "Requested to add extension, but purging instead because we
+shouldn't cache it" for this development-signed extension, even while it
+works: that means its widget list isn't cached, not that it's rejected.
+Read it with `/usr/bin/log show --predicate 'process == "chronod"'` (in zsh,
+plain `log` is a shell builtin).
+
+The gallery's per-widget picker lists the instances widgetd is running
+(`instances.json`); with none placed it has nothing to offer.
