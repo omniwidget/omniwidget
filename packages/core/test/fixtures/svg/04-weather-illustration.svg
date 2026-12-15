@@ -1,0 +1,23 @@
+<!-- A small illustration: gradient sun behind a cloud, groups with transforms. Written for omniwidget. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <title>Partly sunny</title>
+  <defs>
+    <linearGradient id="sun" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FFD76A"/>
+      <stop offset="1" stop-color="#F5A623"/>
+    </linearGradient>
+    <linearGradient id="cloud" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="100%" stop-color="#dfe7f1"/>
+    </linearGradient>
+  </defs>
+  <g transform="translate(22 22)">
+    <g stroke="#F5A623" stroke-width="3" stroke-linecap="round">
+      <path d="M0 -19v5"/><path d="M0 -19v5" transform="rotate(45)"/><path d="M0 -19v5" transform="rotate(90)"/>
+      <path d="M0 -19v5" transform="rotate(135)"/><path d="M0 -19v5" transform="rotate(180)"/><path d="M0 -19v5" transform="rotate(225)"/>
+      <path d="M0 -19v5" transform="rotate(270)"/><path d="M0 -19v5" transform="rotate(315)"/>
+    </g>
+    <circle r="10" fill="url(#sun)"/>
+  </g>
+  <path d="M20 52h28a10 10 0 0 0 0-20 14 14 0 0 0-26.5 4A8 8 0 0 0 20 52z" fill="url(#cloud)" stroke="#c5d0dd" stroke-width="1"/>
+</svg>

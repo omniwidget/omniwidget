@@ -1,0 +1,11 @@
+<!-- An app-style badge: rounded square, radial highlight, centred text. Written for omniwidget. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img" aria-label="12 unread">
+  <defs>
+    <radialGradient id="glow" cx="30%" cy="25%" r="80%">
+      <stop offset="0" stop-color="#7cc4ff"/>
+      <stop offset="1" stop-color="#0a64d6"/>
+    </radialGradient>
+  </defs>
+  <rect x="4" y="4" width="92" height="92" rx="22" fill="url(#glow)"/>
+  <text x="50" y="50" font-size="40" font-weight="bold" fill="#fff" text-anchor="middle" dominant-baseline="central">12</text>
+</svg>

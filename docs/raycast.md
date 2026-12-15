@@ -52,8 +52,9 @@ it:
 
 1. **Lower** with `Fidelity.lower(root, capabilities)`. The capabilities are
    `Stack, Text, Stat, Gauge, Chart, List, Range, Badge, Button`. There's no
-   `Raster`, because no template has a free image slot, so `Image`, `Html` and
-   anything else undrawable is dropped instead of being snapshotted.
+   `Raster`, because no template has a free image slot, so `Image`, `Html`,
+   `Vector` and anything else undrawable is dropped instead of being
+   snapshotted.
 2. **Flatten** the tree, in document order, into entries: stats, gauges,
    ranges, charts, lists, text groups and buttons. Inside a stack, a *label*
    line (muted tone or caption style) followed directly by a *value* line
@@ -82,13 +83,14 @@ it:
 | **Text** | note → `tooltip` of the previous item | note → `tooltip` | dropped (reported) | group → item: first line is `title`, the rest are the `subtitle` | most prominent line → `title`, the rest → `subtitle` | style, tone |
 | **Stat** | `Stats.Item {title: label, value}`, delta → `tooltip` | `Gauges.Item` without a fraction | accessory `{text: value, tooltip: label}` on the nearest chart | item `{title: label, accessories: [value]}` | — | tone in Stats (Stats only colours rings) |
 | **Gauge** | item with `fraction` ring and a percent value | `Gauges.Item {fraction, value: "93%", color}` | percent accessory | item with percent accessory | — | `bar` variant (drawn as a ring) |
-| **Chart** | — | — | `Charts.Item {title: label, points}` | dropped (reported) | — | `bar` kind (Raycast charts are lines) |
+| **Chart** | — | — | one `Charts.Item {title: label, points}` per series; with two or more series the title is `label · series name` | dropped (reported) | — | `bar` and `area` kinds (Raycast charts are lines), `xLabels`, `yAxis`, `threshold`, series tones (all reported) |
 | **List** | — | — | — | each `ListItem` → `List.Item {title, subtitle, accessories: [accessory], icon, actions}` | — | the list heading (Raycast list cards have no sections) |
 | **Range** | item with ring `fraction`; title is the range's labels joined ("7:45 AM – 4:42 PM"), or else the widget title | `Gauges.Item`, labels → `subtitle` | percent accessory | item with percent accessory | — | the track itself: span positions, low-emphasis spans, label positions |
 | **Badge** | like Text | like Text | like Text | coloured accessory on its text group's item | part of title/subtitle | — |
 | **Button** | card `actions` | card `actions` | card `actions` | card `actions` | card `actions` | — |
 | **Image** | dropped | dropped | dropped | dropped | dropped | everything |
 | **Html** | dropped | dropped | dropped | dropped | dropped | everything |
+| **Vector** | dropped | dropped | dropped | dropped | dropped | everything; reported as `vector graphic "<label>" dropped` |
 | **Raster** | dropped | dropped | dropped | dropped | dropped | everything |
 
 **Range.** No Raycast template has a timeline, so a Range becomes one honest
@@ -225,8 +227,10 @@ is, so one view serves every width.
 - **One template per card.** A widget that mixes a list, charts and stats keeps
   only what fits the chosen template. Use `losses` (or the tests) to see what
   went.
-- **No free layout, images or web content.** `Image`, `Html` and `Raster` are
-  dropped. There's no snapshot fallback on this surface.
+- **No free layout, images, vector graphics or web content.** `Image`,
+  `Vector`, `Html` and `Raster` are dropped. There's no snapshot fallback on
+  this surface. Widgets that use a vector icon next to a text label (the
+  weather condition) keep the text.
 - **12 items, 4 pages.** Narrow cards show one or two items per page, and
   Raycast leaves the rest out past four pages. Put the important content
   first in the source.

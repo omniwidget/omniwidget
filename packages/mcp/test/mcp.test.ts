@@ -191,6 +191,23 @@ describe("tools", () => {
   })
 })
 
+describe("raw HTML warnings", () => {
+  test("name the element and say what to use instead", async () => {
+    const { analyze } = await import("../src/Widgets.ts")
+    const warnings = analyze(HtmlDialect.parse(`<ow-widget title="x">
+      <svg viewBox="0 0 10 10"><defs><filter id="f"></filter></defs><rect width="5" height="5" filter="url(#f)"/></svg>
+      <canvas></canvas><table><tr><td>1</td></tr></table><figure data-chart="pie" data-points="1,2"></figure>
+      <svg viewBox="0 0 10 10"><circle r="4"/></svg>
+    </ow-widget>`)).warnings
+    expect(warnings).toEqual([
+      "<svg>: unsupported SVG element <filter>: use paths and fills only (no blur or shadow effects). Kept as raw HTML: web surfaces draw it, native widgets only show a snapshot (or nothing).",
+      "<canvas>: needs a script, and scripts never run in widgets. Use data-chart for charts, or <svg> with paths and fills for drawings. Kept as raw HTML: web surfaces draw it, native widgets only show a snapshot (or nothing).",
+      "<table>: use <dl> for label/value pairs, or <ul> with data-accessory for rows. Kept as raw HTML: web surfaces draw it, native widgets only show a snapshot (or nothing).",
+      "<figure data-chart=\"pie\">: data-chart must be line, bar or area. Kept as raw HTML: web surfaces draw it, native widgets only show a snapshot (or nothing)."
+    ])
+  })
+})
+
 describe("guide", () => {
   test("every element row parses to the node it claims", () => {
     for (const row of ELEMENTS) {

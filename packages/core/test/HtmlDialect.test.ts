@@ -12,6 +12,7 @@ const sample = `<ow-widget id="ci" title="CI health" size="medium" refresh="60">
   <ul><li data-accessory="2m">deploy-web <small>passed</small></li></ul>
   <button data-prompt="Why did the last build fail?">Ask Claude</button>
   <svg viewBox="0 0 10 10"><circle r="4"/></svg>
+  <canvas width="10" height="10"></canvas>
 </ow-widget>`
 
 test("semantic HTML maps to native IR nodes", () => {
@@ -20,7 +21,7 @@ test("semantic HTML maps to native IR nodes", () => {
   expect(w.refresh).toBe(60)
   expect(w.root._tag).toBe("Stack")
   const tags = w.root._tag === "Stack" ? w.root.children.map((n) => n._tag) : []
-  expect(tags).toEqual(["Text", "Stat", "Stat", "Gauge", "Chart", "List", "Button", "Html"])
+  expect(tags).toEqual(["Text", "Stat", "Stat", "Gauge", "Chart", "List", "Button", "Vector", "Html"])
   // round-trips through the schema
   expect(Schema.decodeUnknownSync(Widget)(Schema.encodeSync(Widget)(w))).toEqual(w)
 })
@@ -41,7 +42,7 @@ test("lowering wraps what a surface cannot draw for rasterizing", () => {
   const lowered = lower(parse(sample).root, { nodes: raycastLike })
   expect(lowered).toBeDefined()
   const targets = lowered ? rasterTargets(lowered) : []
-  expect(targets.map((n) => n._tag)).toEqual(["Html"])
+  expect(targets.map((n) => n._tag)).toEqual(["Vector", "Html"])
 })
 
 test("adapter interface and JSON Schema for agent tools", async () => {

@@ -36,6 +36,18 @@ test("summary: today's progress and the last 14 days", () => {
   expect(d.last14.length).toBe(14)
   expect(d.last14.slice(-2)).toEqual([2, 1])
   expect(d.last14[0]).toBe(1) // Dec 2
+  expect(d.weekday).toBe(2) // a Tuesday
+})
+
+test("the large view compares this week with the week before", async () => {
+  const { HabitsWidget } = await import("../src/widget.ts")
+  const { Source } = await import("@omniwidget/core")
+  const root = JSON.stringify(Source.render(HabitsWidget, HabitsWidget.sample!, "large").root)
+  expect(root).toContain(`"kind":"bar"`)
+  expect(root).toContain(`"name":"This week"`)
+  expect(root).toContain(`"series":[{"name":"Week before"`)
+  expect(root).toContain(`"xLabels":["W","T","F","S","S","M","T"]`)
+  expect(root).toContain(`"threshold":{"value":4,"label":"All","tone":"success"}`)
 })
 
 test("shell quoting for the edit command", () => {

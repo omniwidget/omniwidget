@@ -13,12 +13,15 @@
  *   <img>                         → Image
  *   <mark>                        → Badge
  *   <button data-prompt|data-run|data-href>, <a href> → Button
- *   any element with data-chart="line|bar" data-points="1,2,3" → Chart
+ *   any element with data-chart="line|bar|area" data-points="1,2,3" → Chart
+ *     (<ow-series name points> children add series; data-labels, data-axis,
+ *     data-threshold, data-min, data-max)
  *   <div>/<section>/<header>…     → Stack (data-direction="horizontal" for rows,
  *     data-align="start|center|end|baseline", data-justify="start|between|end", data-gap)
  *   <ow-range marker="0.4">       → Range: children <ow-span from to emphasis="low|high">
  *     and <ow-label at>text</ow-label>, positions as fractions 0–1
- *   anything else (svg, canvas, script, custom elements) → Html (raw subtree)
+ *   <svg> in the safe subset (Svg.ts)   → Vector (paths, shapes, text, gradients)
+ *   anything else (other svg, canvas, script, custom elements) → Html (raw subtree)
  *
  * `data-tone` sets the tone on any node that has one. The root may be
  * <ow-widget title size refresh background foreground>…</ow-widget>; otherwise the whole document is
@@ -31,6 +34,7 @@ import { type ChildNode, type Element, isTag, isText } from "domhandler"
 import { parseDocument } from "htmlparser2"
 import { AdapterError, type InputAdapter } from "./Adapters.ts"
 import { pageCount } from "./State.ts"
+import * as Svg from "./Svg.ts"
 import { type Action, type Condition, type Node, type Paging, MAX_STATE_VALUES, type StateVar, Tone, Widget } from "./Ir.ts"
 
 const STACKS = new Set(["div", "section", "header", "footer", "main", "article", "aside", "nav", "body", "ow-widget"])
@@ -114,6 +118,61 @@ const action = (el: Element): Action | undefined => {
   return url ? { _tag: "OpenUrl", url } : undefined
 }
 
+const points = (raw: string | undefined): Array<number | null> =>
+  (raw ?? "").split(",").filter((p, i, all) => p.trim() !== "" || i < all.length - 1).map((p) => {
+    const n = p.trim() === "" ? NaN : Number(p)
+    return Number.isFinite(n) ? n : null
+  })
+const finite = (raw: string | undefined): number | undefined => {
+  const n = Number(raw)
+  return raw !== undefined && raw.trim() !== "" && Number.isFinite(n) ? n : undefined
+}
+
+/**
+ * `data-chart="line|bar|area"`: the primary series from `data-points`
+ * (`data-name`, `data-tone`), more from `<ow-series name points data-tone>`
+ * children (the first one is the primary series when there's no
+ * `data-points`), `data-labels`, `data-axis`, `data-threshold`
+ * (+ `-label`, `-tone`), `data-min`, `data-max`.
+ */
+const chart = (el: Element, kind: "line" | "bar" | "area"): Node => {
+  const a = el.attribs
+  const series = el.children.filter(isTag).filter((c) => c.name === "ow-series").map((c) => ({
+    ...withKey("name", c.attribs.name?.trim() || undefined),
+    points: points(c.attribs.points),
+    ...tone(c)
+  }))
+  const primary = a["data-points"] !== undefined
+    ? { ...withKey("name", a["data-name"]?.trim() || undefined), points: points(a["data-points"]), ...tone(el) }
+    : series.shift() ?? { points: [] }
+  const ownText = clean(el.children.filter((c) => !(isTag(c) && c.name === "ow-series")).map(text).join(""))
+  const label = a["aria-label"] ?? ownText
+  const labels = a["data-labels"]?.split(",").map((l) => l.trim())
+  const axis = a["data-axis"]
+  const threshold = finite(a["data-threshold"])
+  const thresholdTone = decodeTone(a["data-threshold-tone"])
+  return {
+    _tag: "Chart",
+    kind,
+    ...(label ? { label } : {}),
+    ...primary,
+    ...(series.length ? { series: series.slice(0, 7) } : {}),
+    ...(labels?.some((l) => l !== "") ? { xLabels: labels } : {}),
+    ...(axis !== undefined && axis !== "false" ? { yAxis: true } : {}),
+    ...(threshold !== undefined
+      ? {
+        threshold: {
+          value: threshold,
+          ...withKey("label", a["data-threshold-label"]?.trim() || undefined),
+          ...(thresholdTone._tag === "Some" ? { tone: thresholdTone.value } : {})
+        }
+      }
+      : {}),
+    ...withKey("min", finite(a["data-min"])),
+    ...withKey("max", finite(a["data-max"]))
+  }
+}
+
 /** An element's nodes; `data-show-if` wraps them in a conditional stack. */
 const toNodes = (node: ChildNode): ReadonlyArray<Node> => {
   const nodes = nodesOf(node)
@@ -133,14 +192,8 @@ const nodesOf = (node: ChildNode): ReadonlyArray<Node> => {
   const el = node
   const name = el.name.toLowerCase()
 
-  if (el.attribs["data-chart"] === "line" || el.attribs["data-chart"] === "bar") {
-    const points = (el.attribs["data-points"] ?? "").split(",").filter((p) => p.trim() !== "").map((p) => {
-      const n = Number(p)
-      return Number.isFinite(n) ? n : null
-    })
-    const label = el.attribs["aria-label"] ?? clean(text(el))
-    return [{ _tag: "Chart", kind: el.attribs["data-chart"], points, ...(label ? { label } : {}) }]
-  }
+  const chartKind = oneOf(el.attribs["data-chart"], ["line", "bar", "area"] as const)
+  if (chartKind !== undefined) return [chart(el, chartKind)]
 
   switch (name) {
     case "ow-data":
@@ -175,6 +228,11 @@ const nodesOf = (node: ChildNode): ReadonlyArray<Node> => {
         ...(el.attribs.marker !== undefined ? { marker: frac(el.attribs.marker) } : {}),
         ...(labels.length ? { labels } : {})
       }]
+    }
+    case "svg": {
+      // Native vector graphics when everything in it is in the subset; else web content.
+      const converted = Svg.fromElement(el)
+      return converted._tag === "Vector" ? [converted.vector] : [{ _tag: "Html", html: render(el) }]
     }
     case "mark":
       return [{ _tag: "Badge", label: clean(text(el)), ...tone(el) }]

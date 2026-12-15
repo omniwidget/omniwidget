@@ -9,7 +9,7 @@
  * IR is then the template rendered with its sample data.
  */
 import { Config, Context, Effect, FileSystem, Layer, Ref, Schema } from "effect"
-import { Declarative, Ir } from "@omniwidget/core"
+import { Declarative, Ir, Svg } from "@omniwidget/core"
 import { DataDir as DaemonDataDir, libraryDir } from "@omniwidget/daemon"
 import { join } from "node:path"
 
@@ -67,7 +67,7 @@ export interface Analysis {
 /** Counts node kinds and flags markup that won't render natively. */
 export const analyze = (widget: Ir.Widget): Analysis => {
   const nodes: Record<string, number> = {}
-  const rawTags: Array<string> = []
+  const raw: Array<string> = []
   let runs = 0
   const visit = (n: Ir.Node): void => {
     nodes[n._tag] = (nodes[n._tag] ?? 0) + 1
@@ -76,11 +76,9 @@ export const analyze = (widget: Ir.Widget): Analysis => {
         return n.children.forEach(visit)
       case "Raster":
         return visit(n.of)
-      case "Html": {
-        const tag = /^<\s*([a-zA-Z][\w-]*)/.exec(n.html)?.[1]
-        if (tag) rawTags.push(`<${tag.toLowerCase()}>`)
+      case "Html":
+        raw.push(n.html)
         return
-      }
       case "Button":
         if (n.action._tag === "Run") runs++
         return
@@ -94,15 +92,53 @@ export const analyze = (widget: Ir.Widget): Analysis => {
   if (widget.root._tag === "Stack" && widget.root.children.length === 0) {
     warnings.push("The widget is empty: nothing in the HTML mapped to a node. Call widget_guide for the supported elements.")
   }
-  if (rawTags.length > 0) {
-    const unique = [...new Set(rawTags)]
-    warnings.push(
-      `${rawTags.length} element(s) kept as raw HTML (${unique.join(", ")}): web surfaces draw them, native widgets only show a snapshot. Use dialect elements where you can.`
-    )
+  // One warning per distinct problem, naming the element and what to use instead.
+  for (const advice of new Set(raw.map(rawAdvice))) {
+    warnings.push(`${advice} Kept as raw HTML: web surfaces draw it, native widgets only show a snapshot (or nothing).`)
   }
   if (runs > 0) warnings.push(`${runs} data-run action(s): hosts ask the user before running commands, and chat previews can't run them.`)
   if (!widget.title) warnings.push("The widget has no title.")
   return { nodes, warnings }
+}
+
+/** Why markup stayed raw HTML, and what to write instead. */
+export const rawAdvice = (html: string): string => {
+  const tag = /^<\s*([a-zA-Z][\w-]*)/.exec(html)?.[1]?.toLowerCase() ?? "?"
+  const chart = /^<[^>]*\sdata-chart\s*=\s*["']?([^"'\s>]*)/i.exec(html)?.[1]
+  if (chart !== undefined) return `<${tag} data-chart="${chart}">: data-chart must be line, bar or area.`
+  switch (tag) {
+    case "svg": {
+      const r = Svg.fromMarkup(html)
+      return r._tag === "Unsupported" ? `<svg>: ${r.reason}.` : "<svg>: could not be read."
+    }
+    case "canvas":
+      return "<canvas>: needs a script, and scripts never run in widgets. Use data-chart for charts, or <svg> with paths and fills for drawings."
+    case "script":
+      return "<script>: scripts never run in widgets. Use <ow-data> for live data and data-chart for charts."
+    case "style":
+    case "link":
+      return `<${tag}>: CSS is dropped. Use data-tone, data-style and the layout attributes.`
+    case "table":
+      return "<table>: use <dl> for label/value pairs, or <ul> with data-accessory for rows."
+    case "iframe":
+    case "video":
+    case "audio":
+    case "object":
+    case "embed":
+      return `<${tag}>: embedded content can't be shown natively. Use <img> or a button that opens a link.`
+    case "input":
+    case "select":
+    case "textarea":
+    case "form":
+    case "label":
+      return `<${tag}>: widgets have no form inputs. Use <button> with an action.`
+    case "picture":
+      return "<picture>: use <img>."
+    default:
+      return tag.includes("-")
+        ? `<${tag}>: unknown custom element. Use the dialect elements (call widget_guide).`
+        : `<${tag}>: has no native meaning. Use the dialect elements (call widget_guide); data-chart for charts, <svg> with paths for drawings.`
+  }
 }
 
 /** Template and `<ow-data>` problems in the HTML. */

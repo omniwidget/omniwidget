@@ -27,12 +27,27 @@ export const ELEMENTS: ReadonlyArray<ElementRow> = [
   { markup: "<progress value=\"3\" max=\"10\"></progress>", node: "Gauge", notes: "bar" },
   { markup: "<dl><dt>Steps</dt><dd data-delta=\"+12%\" data-tone=\"success\">8,421</dd></dl>", node: "Stat", notes: "one Stat per dt/dd pair" },
   { markup: "<ul><li data-accessory=\"9:30\">Standup <small>Room 4</small></li></ul>", node: "List", notes: "also <ol>; <small> in li = subtitle; data-accessory, data-icon, actions on li" },
-  { markup: "<div data-chart=\"line\" data-points=\"3,5,,8,6\" aria-label=\"Visitors\"></div>", node: "Chart", notes: "data-chart=line|bar on any element; empty entries are gaps" },
+  { markup: "<div data-chart=\"line\" data-points=\"3,5,,8,6\" aria-label=\"Visitors\"></div>", node: "Chart", notes: "data-chart=line|bar|area on any element; empty entries are gaps" },
+  {
+    markup: "<figure data-chart=\"area\" data-labels=\"9 AM,,,12 PM\" data-axis data-threshold=\"20\" data-threshold-label=\"Goal\" data-points=\"12,18,15,22\"></figure>",
+    node: "Chart",
+    notes: "data-labels: x labels (empty = none); data-axis: gridlines and y values; data-threshold (+ data-threshold-label, data-threshold-tone): a dashed rule; data-min / data-max fix the range"
+  },
+  {
+    markup: "<figure data-chart=\"line\" aria-label=\"Visitors\"><ow-series name=\"This week\" points=\"4,6,5\"></ow-series><ow-series name=\"Last week\" points=\"3,4,6\" data-tone=\"muted\"></ow-series></figure>",
+    node: "Chart",
+    notes: "several series (lines, areas, or grouped bars) with a legend; or data-points + data-name for the first one. data-tone colours a series"
+  },
   { markup: "<ow-range marker=\"0.5\"><ow-span from=\"0.3\" to=\"0.7\" emphasis=\"high\"></ow-span><ow-label at=\"0.3\">7:45</ow-label></ow-range>", node: "Range", notes: "track with spans, marker, labels; positions are fractions 0–1; emphasis=low|high" },
   { markup: "<img src=\"https://example.com/a.png\" alt=\"Logo\">", node: "Image", notes: "" },
   { markup: "<mark data-tone=\"warning\">Delayed</mark>", node: "Badge", notes: "" },
   { markup: "<button data-prompt=\"Show tomorrow\">Tomorrow</button>", node: "Button", notes: "needs an action (see actions); also <a href>" },
-  { markup: "<svg viewBox=\"0 0 10 10\"><circle cx=\"5\" cy=\"5\" r=\"4\"/></svg>", node: "Html", notes: "anything else (<svg>, <canvas>, <script>, tables, custom elements) stays raw HTML: web only, a snapshot elsewhere — avoid" }
+  {
+    markup: "<svg viewBox=\"0 0 24 24\" width=\"20\" height=\"20\" aria-label=\"Sun\"><circle cx=\"12\" cy=\"12\" r=\"5\" fill=\"var(--warning)\"/></svg>",
+    node: "Vector",
+    notes: "icons and drawings, drawn natively everywhere: see Vector graphics below"
+  },
+  { markup: "<canvas width=\"10\" height=\"10\"></canvas>", node: "Html", notes: "anything else (<canvas>, <script>, tables, custom elements, <svg> outside the subset) stays raw HTML: web only, a snapshot elsewhere — avoid" }
 ]
 
 /** A live widget: what the data section teaches, checked by the tests like the other samples. */
@@ -87,6 +102,22 @@ export const EXAMPLES: ReadonlyArray<{ readonly title: string; readonly html: st
     <button data-prompt="What's next on my calendar?">What's next?</button>
   </div>
 </ow-widget>`
+  },
+  {
+    title: "Medium with a vector icon and an area chart",
+    html: `<ow-widget title="Weather" size="medium" background="#3B82C4" foreground="#FFFFFF">
+  <div data-direction="horizontal" data-justify="between" data-align="start">
+    <div data-gap="0"><p data-tone="muted">Lisbon</p><span data-style="display">14°</span></div>
+    <div data-direction="horizontal" data-gap="6">
+      <svg viewBox="0 0 24 24" width="22" height="22" aria-label="Clear">
+        <circle cx="12" cy="12" r="5" fill="#FFC93C"/>
+        <path d="M12 2v2M12 20v2M2 12h2M20 12h2" stroke="#FFC93C" stroke-width="2" stroke-linecap="round"/>
+      </svg>
+      <strong>Clear</strong>
+    </div>
+  </div>
+  <figure data-chart="area" data-points="14,13,12,11,10,10,11,13" data-labels="3 PM,,,6 PM,,,9 PM," aria-label="Next 8 hours"></figure>
+</ow-widget>`
   }
 ]
 
@@ -99,7 +130,17 @@ const elements = () =>
     ...ELEMENTS.map((r) => `| \`${r.markup}\` | ${r.node} | ${r.notes} |`),
     "",
     "`data-tone=\"default|muted|accent|success|warning|danger\"` works on any text, stat, gauge or badge.",
-    "Only the elements above have native meaning. Don't rely on CSS, classes or inline styles: they are dropped."
+    "Only the elements above have native meaning. Don't rely on CSS, classes or inline styles: they are dropped.",
+    "",
+    "### Vector graphics",
+    "",
+    "An `<svg>` becomes a native Vector (SwiftUI, web; dropped on Raycast and Adaptive Cards, which show its `aria-label`) when everything in it is in this subset; otherwise it stays raw HTML and create_widget says which element to change.",
+    "",
+    "- Root: `<svg viewBox=\"0 0 24 24\" width=\"20\" height=\"20\" aria-label=\"…\">`. viewBox is required (or width and height); width/height are points (without them it fills the width). `aria-label` or a `<title>` child is the accessibility label. `data-tone` on the `<svg>` sets `currentColor`.",
+    "- Shapes: `<path d>` (all commands, arcs too), `<rect rx ry>`, `<circle>`, `<ellipse>`, `<line>`, `<polyline>`, `<polygon>`, `<g transform>` (translate, scale, rotate, skewX/skewY, matrix), `<text>` (one line: x, y, font-size, font-weight, text-anchor, dominant-baseline; no `<tspan>`).",
+    "- Paint: fill, stroke, stroke-width, stroke-linecap, stroke-linejoin, stroke-dasharray, stroke-dashoffset, opacity, fill-opacity, stroke-opacity, fill-rule, as attributes or in `style`. `fill=\"url(#id)\"` for a `<linearGradient>` or `<radialGradient>` with `<stop>`s (in `<defs>` or anywhere).",
+    "- Colours: hex, rgb(), hsl(), names, `currentColor` (the text colour), and the widget's colours `var(--fg)`, `var(--bg)`, `var(--muted)`, `var(--accent)`, `var(--success)`, `var(--warning)`, `var(--danger)` — prefer these, they follow the widget's palette.",
+    "- Not supported (the SVG stays raw HTML): `<filter>`, `<mask>`, `<clipPath>`, `<pattern>`, `<use>`/`<symbol>`, `<image>`, `<foreignObject>`, `<style>`, `<script>`, animation, markers, percentages. At most 400 shapes."
   ].join("\n")
 
 const layout = () =>

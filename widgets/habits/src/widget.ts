@@ -45,6 +45,8 @@ export interface HabitsData {
   readonly habits: ReadonlyArray<Habit>
   /** Habits done on each of the last 14 days, oldest first, today last. */
   readonly last14: ReadonlyArray<number>
+  /** Today's day of the week, 0 (Sunday) to 6, for chart labels. */
+  readonly weekday?: number
 }
 
 const DAY = 86_400_000
@@ -82,7 +84,8 @@ export const summarize = (file: HabitsFile, today: string, path: string): Habits
     last14: Array.from({ length: 14 }, (_, i) => {
       const day = t - 13 + i
       return file.habits.filter((h) => h.done.some((d) => dayIndex(d) === day)).length
-    })
+    }),
+    weekday: new Date(`${today}T00:00:00Z`).getUTCDay()
   }
 }
 
@@ -110,6 +113,17 @@ export const shellQuote = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`
 
 const label = (h: Habit) => esc(h.icon ? `${h.icon} ${h.name}` : h.name)
 const streakText = (n: number) => (n === 0 ? "No streak" : `🔥 ${n} day${n === 1 ? "" : "s"}`)
+
+const DAY_LETTERS = ["S", "M", "T", "W", "T", "F", "S"]
+
+/** This week against last week, day by day, with a line where every habit is done. */
+const weekChart = (d: HabitsData) => {
+  const labels = d.weekday === undefined ? "" : ` data-labels="${Array.from({ length: 7 }, (_, i) => DAY_LETTERS[(d.weekday! + 1 + i) % 7]).join(",")}"`
+  return `<figure data-chart="bar"${labels} data-min="0" data-threshold="${d.habits.length}" data-threshold-label="All" data-threshold-tone="success" aria-label="Last 7 days">
+          <ow-series name="This week" points="${d.last14.slice(7).join(",")}"></ow-series>
+          <ow-series name="Week before" points="${d.last14.slice(0, 7).join(",")}"></ow-series>
+        </figure>`
+}
 
 export const view = (d: HabitsData, size: Ir.Size): string => {
   const open = `<ow-widget title="Habits" background="#E8F5EC" foreground="#15351F">`
@@ -143,7 +157,7 @@ export const view = (d: HabitsData, size: Ir.Size): string => {
           <div data-gap="0"><h2>Habits</h2><p data-tone="muted">${done} of ${total} done · ${status.toLowerCase()}</p></div>
           ${ring}
         </div>
-        <figure data-chart="bar" data-points="${d.last14.join(",")}" aria-label="Last 14 days"></figure>
+        ${weekChart(d)}
         ${items(6)}
         <div data-direction="horizontal" data-justify="between" data-align="center"><small data-tone="muted">Best ever: ${Math.max(0, ...d.habits.map((h) => h.best))} days</small>${edit}</div>
       </div></ow-widget>`

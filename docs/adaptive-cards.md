@@ -43,7 +43,7 @@ const back = await Effect.runPromise(AdaptiveCardsInput.decode(card))
 | `values` | the defaults | State values to draw. |
 
 `capabilities` is `Stack, Text, Stat, List, Image, Badge, Button, Raster`, plus `Gauge, Range, Chart`
-unless `graphics: "raster"` is set. `Html` is never included: it is lowered to `Raster`.
+unless `graphics: "raster"` is set. `Html` and `Vector` are never included: they are lowered to `Raster`.
 
 ## IR → card
 
@@ -56,12 +56,12 @@ unless `graphics: "raster"` is set. `Html` is never included: it is lowered to `
 | adjacent `Stat`s | one `FactSet` | `title` = label. `value` = value, or `"value (delta)"` when there is a delta. |
 | `Gauge` | `Container#ow-gauge-n`: a small subtle label, then a 2-column bar | With `teams`, the bar is a `ProgressBar` (value 0–100) whose `fallback` is the bar. |
 | `Range` | `Container#ow-range-n`: a marker row (`▼`), a bar row and a labels row | Track, low and high segments are weighted columns; their ids are `ow-track/low/high-n`. Labels sit at their fractions, left-aligned. |
-| `Chart` | `Container#ow-chart-<kind>-n`: a label, then a `ColumnSet` of bottom-aligned bars | Bars run 4–40 px tall at the nominal width; `null` → an empty column. With `teams`: `Chart.Line` / `Chart.VerticalBar`, with this as the `fallback`. |
+| `Chart` | `Container#ow-chart-<kind>-n`: a label, then a `ColumnSet` of bottom-aligned bars | Bars run 4–40 px tall at the nominal width; `null` → an empty column. Only the primary series is drawn; `area` is drawn like `line`; `xLabels`, `yAxis` and `threshold` are left out. With `teams`: `Chart.Line` (line and area, one data series per chart series, legends from the series names, `xLabels` as x values) / `Chart.VerticalBar` (primary series, `xLabels` as x values), with this as the `fallback`. |
 | `List` | `Container#ow-list-n` of `ColumnSet` rows: [icon], title (bolder), subtitle (subtle), accessory (bolder, right) | Icons: an image URL → `Image`, a 1–2 character glyph → `TextBlock`, anything else (an SF Symbol name) is dropped. An item `action` → the row's `selectAction`. |
 | `Image` | `Image` (`url`, `altText`) | |
 | `Badge` | `TextBlock#ow-badge-n` (small, bolder, tone colour; accent when no tone) | With `teams`: `Badge` (`style` Default/Subtle/Accent/Good/Warning/Attention, `appearance: "Tint"`), with the TextBlock as its `fallback`. |
 | adjacent `Button`s | one `ActionSet` | `OpenUrl` → `Action.OpenUrl`. `Prompt` → `Action.Submit` or `Action.Execute`, depending on `prompt`. **`Run` is dropped**: cards can't run commands, and hosts must ask first. |
-| `Raster` (and `Html`, via lowering) | `Image` of `snapshot(node)`, with alt text | Without a snapshot: a subtle wrapping `TextBlock` with the node's text, or nothing if it has none. |
+| `Raster` (and `Html`, `Vector`, via lowering) | `Image` of `snapshot(node)`, with alt text | Without a snapshot: a subtle wrapping `TextBlock` with the node's text, or nothing if it has none. A `Vector`'s text is its `label` (its `aria-label` or `<title>`), so an unlabelled icon is dropped. |
 | `Stack` with `when`, paged `List`, `SetState` | see [Widget-local state](#widget-local-state) | |
 
 ### Widget-local state
@@ -180,6 +180,11 @@ Going IR → card:
 - **`Run` actions**, and SF Symbol icon names.
 - **`Html`**, which can never be drawn in a card. It becomes a snapshot image if the host provides
   one, otherwise its text.
+- **`Vector`**, because cards have no vector graphics (an SVG `data:` URI isn't allowed in an
+  `Image`, and nothing here can rasterize it headlessly). It becomes a snapshot image if the host
+  provides one (`snapshot`), otherwise its accessibility label as text, or nothing.
+- **Chart series beyond the first, `xLabels`, `yAxis`, `threshold`** in standard cards (Teams line
+  charts keep the series and labels).
 
 Going back (card → IR), the round trip IR → card → IR keeps:
 

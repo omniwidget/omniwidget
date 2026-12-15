@@ -330,8 +330,10 @@ struct NodeView: View {
                     .frame(height: 8)
                 }
             }
-        case let .chart(kind, label, points):
-            ChartView(kind: kind, label: label, points: points)
+        case let .chart(spec):
+            ChartView(spec: spec, toneColor: toneColor)
+        case let .vector(graphic):
+            VectorView(graphic: graphic, colors: VectorColors(fg: fg, bg: bg, tone: toneColor))
         case let .list(items):
             listRows(items)
         case let .pagedList(items, paging):
@@ -462,40 +464,6 @@ struct RangeView: View {
                 }
                 .frame(height: 16)
             }
-        }
-    }
-}
-
-struct ChartView: View {
-    let kind: String
-    let label: String?
-    let points: [Double?]
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            if let label { Text(label).font(.system(size: 12)).opacity(0.68) }
-            GeometryReader { g in
-                let vals = points.compactMap { $0 }
-                // Bars stand on zero; a line fills the height between its extremes.
-                let hi = kind == "line" ? (vals.max() ?? 1) : max(1, vals.max() ?? 1)
-                let lo = kind == "line" ? (vals.min() ?? 0) : min(0, vals.min() ?? 0)
-                let step = g.size.width / CGFloat(max(1, points.count - 1))
-                let y = { (v: Double) in g.size.height * (1 - (v - lo) / max(hi - lo, 1e-9)) }
-                if kind == "line" {
-                    Path { p in
-                        var started = false
-                        for (i, v) in points.enumerated() {
-                            guard let v else { continue }
-                            let pt = CGPoint(x: CGFloat(i) * step, y: y(v))
-                            if started { p.addLine(to: pt) } else { p.move(to: pt); started = true }
-                        }
-                    }.stroke(lineWidth: 1.5)
-                } else {
-                    let bw = g.size.width / CGFloat(max(1, points.count))
-                    ForEach(Array(points.enumerated()), id: \.offset) { i, v in
-                        if let v { Rectangle().frame(width: bw - 2, height: g.size.height - y(v)).offset(x: CGFloat(i) * bw + 1, y: y(v)) }
-                    }
-                }
-            }.frame(height: 40)
         }
     }
 }

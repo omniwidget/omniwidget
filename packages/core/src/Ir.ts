@@ -5,6 +5,7 @@
  * Fidelity levels:
  *  1. Template nodes (Stack, Text, Stat, Gauge, Chart, List, Image, Badge, Button)
  *     map onto Raycast's Widget API, SwiftUI/WidgetKit and Adaptive Cards.
+ *     `Vector` (a safe SVG subset) is drawn natively too.
  *  2. `Html` holds web content only a web view can draw.
  *  3. `Raster` marks a node an output could not draw, to be replaced by an
  *     image snapshot of it (see Fidelity.ts).
@@ -106,11 +107,45 @@ export const Gauge = Schema.TaggedStruct("Gauge", {
   tone: Schema.optionalKey(Tone)
 })
 
-export const Chart = Schema.TaggedStruct("Chart", {
-  kind: Schema.Literals(["line", "bar"]),
-  label: Schema.optionalKey(Schema.String),
-  points: Schema.Array(Schema.NullOr(Schema.Finite))
+const Points = Schema.Array(Schema.NullOr(Schema.Finite))
+
+/** One more data series of a chart, drawn after the primary `points`. */
+export const ChartSeries = Schema.Struct({
+  name: Schema.optionalKey(Schema.String),
+  points: Points,
+  tone: Schema.optionalKey(Tone)
 })
+
+/**
+ * A small chart. `points` is the primary series (`null` = a gap); `series`
+ * adds more (several lines or areas; grouped bars). A line or area is scaled
+ * between its lowest and highest value, bars stand on zero; `min`/`max`
+ * widen that range. Everything but `kind` and `points` is optional, so older
+ * charts are still valid.
+ */
+export const Chart = Schema.TaggedStruct("Chart", {
+  kind: Schema.Literals(["line", "bar", "area"]),
+  label: Schema.optionalKey(Schema.String),
+  points: Points,
+  /** Legend name of the primary series. */
+  name: Schema.optionalKey(Schema.String),
+  /** Colour of the primary series (default: the foreground). */
+  tone: Schema.optionalKey(Tone),
+  series: Schema.optionalKey(Schema.Array(ChartSeries).check(Schema.isMaxLength(7))),
+  /** Labels along the x axis, one per point; empty strings are skipped. */
+  xLabels: Schema.optionalKey(Schema.Array(Schema.String)),
+  /** Show gridlines and value labels (lowest, middle, highest) on the y axis. */
+  yAxis: Schema.optionalKey(Schema.Boolean),
+  /** A horizontal rule at `value`, e.g. a goal or a limit. */
+  threshold: Schema.optionalKey(Schema.Struct({
+    value: Schema.Finite,
+    label: Schema.optionalKey(Schema.String),
+    tone: Schema.optionalKey(Tone)
+  })),
+  min: Schema.optionalKey(Schema.Finite),
+  max: Schema.optionalKey(Schema.Finite)
+})
+export type Chart = typeof Chart.Type
 
 export const ListItem = Schema.Struct({
   title: Schema.String,
@@ -140,6 +175,109 @@ export const Button = Schema.TaggedStruct("Button", {
 })
 
 export const Html = Schema.TaggedStruct("Html", { html: Schema.String })
+
+// ---------------------------------------------------------------------------
+// Vector graphics: a safe, normalized SVG subset every renderer draws natively
+// (SwiftUI Canvas, web SVG). The HTML dialect converts an <svg> into this when
+// everything in it is inside the subset (Svg.ts); no markup survives.
+
+/** A colour a vector shape is painted with: a literal sRGB colour or one that follows the widget. */
+export const VectorColor = Schema.Union([
+  /** `#rrggbb` or `#rrggbbaa`, lowercase. */
+  Schema.TaggedStruct("Color", { color: Schema.String.check(Schema.isPattern(/^#[0-9a-f]{6}([0-9a-f]{2})?$/)) }),
+  /** A widget colour: a tone (`default` is the foreground, i.e. `currentColor`) or the background. */
+  Schema.TaggedStruct("Tone", { tone: Schema.Literals(["default", "muted", "accent", "success", "warning", "danger", "background"]) })
+])
+export type VectorColor = typeof VectorColor.Type
+
+export const GradientStop = Schema.Struct({
+  offset: Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 1 })),
+  color: VectorColor,
+  opacity: Schema.optionalKey(Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 1 })))
+})
+const Stops = Schema.Array(GradientStop).check(Schema.isMinLength(1), Schema.isMaxLength(16))
+
+/** How a shape is filled or stroked. Gradient coordinates are in viewBox units. */
+export const Paint = Schema.Union([
+  ...VectorColor.members,
+  Schema.TaggedStruct("Linear", { x1: Schema.Finite, y1: Schema.Finite, x2: Schema.Finite, y2: Schema.Finite, stops: Stops }),
+  Schema.TaggedStruct("Radial", { cx: Schema.Finite, cy: Schema.Finite, r: Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0)), stops: Stops })
+])
+export type Paint = typeof Paint.Type
+
+/** Most drawing commands in one Vector; bigger drawings stay `Html`. */
+export const MAX_VECTOR_ITEMS = 400
+export const MAX_PATH_LENGTH = 65_536
+
+/**
+ * Normalized path data: absolute `M x y`, `L x y`, `Q x1 y1 x y`,
+ * `C x1 y1 x2 y2 x y` and `Z`, single spaces, plain decimal numbers.
+ * Arcs, shorthands and relative commands are converted when parsing.
+ */
+export const isPathData = (d: string): boolean => {
+  if (d.length > MAX_PATH_LENGTH) return false
+  const tokens = d.split(" ")
+  const arity: Record<string, number> = { M: 2, L: 2, Q: 4, C: 6, Z: 0 }
+  let i = 0
+  while (i < tokens.length) {
+    const n = arity[tokens[i]!]
+    if (n === undefined || (i === 0 && tokens[i] !== "M")) return false
+    for (let k = 1; k <= n; k++) if (!/^-?\d+(\.\d+)?$/.test(tokens[i + k] ?? "")) return false
+    i += n + 1
+  }
+  return tokens.length > 0
+}
+export const PathData = Schema.String.check(Schema.makeFilter((d) => (isPathData(d) ? undefined : "normalized path data (M, L, Q, C, Z)")))
+
+export const VectorPath = Schema.TaggedStruct("Path", {
+  d: PathData,
+  fill: Schema.optionalKey(Paint),
+  fillOpacity: Schema.optionalKey(Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 1 }))),
+  fillRule: Schema.optionalKey(Schema.Literals(["nonzero", "evenodd"])),
+  stroke: Schema.optionalKey(Paint),
+  strokeOpacity: Schema.optionalKey(Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 1 }))),
+  strokeWidth: Schema.optionalKey(Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0))),
+  lineCap: Schema.optionalKey(Schema.Literals(["butt", "round", "square"])),
+  lineJoin: Schema.optionalKey(Schema.Literals(["miter", "round", "bevel"])),
+  miterLimit: Schema.optionalKey(Schema.Finite.check(Schema.isGreaterThanOrEqualTo(1))),
+  dash: Schema.optionalKey(Schema.Array(Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0))).check(Schema.isMaxLength(16))),
+  dashOffset: Schema.optionalKey(Schema.Finite)
+})
+
+/** A line of text at `x`, `y` (the baseline, or the middle/top per `baseline`), in the system font. */
+export const VectorText = Schema.TaggedStruct("Text", {
+  text: Schema.String.check(Schema.isMaxLength(200)),
+  x: Schema.Finite,
+  y: Schema.Finite,
+  size: Schema.Finite.check(Schema.isGreaterThan(0)),
+  weight: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 100, maximum: 900 }))),
+  anchor: Schema.optionalKey(Schema.Literals(["start", "middle", "end"])),
+  baseline: Schema.optionalKey(Schema.Literals(["alphabetic", "middle", "hanging"])),
+  fill: Schema.optionalKey(Paint),
+  fillOpacity: Schema.optionalKey(Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 1 }))),
+  /** An affine matrix `[a, b, c, d, e, f]` (as in SVG) applied to the text. */
+  transform: Schema.optionalKey(Schema.Tuple([Schema.Finite, Schema.Finite, Schema.Finite, Schema.Finite, Schema.Finite, Schema.Finite]))
+})
+
+export const VectorItem = Schema.Union([VectorPath, VectorText])
+export type VectorItem = typeof VectorItem.Type
+
+/**
+ * Vector graphics (icons, illustrations, diagrams): `items` drawn in order
+ * inside `viewBox` (`[x, y, width, height]`), scaled to fit and centred.
+ * `width`/`height` are the size in points; without them it fills the width
+ * available, keeping its aspect ratio. Groups and transforms are flattened
+ * into the paths when parsing.
+ */
+export const Vector = Schema.TaggedStruct("Vector", {
+  viewBox: Schema.Tuple([Schema.Finite, Schema.Finite, Schema.Finite.check(Schema.isGreaterThan(0)), Schema.Finite.check(Schema.isGreaterThan(0))]),
+  width: Schema.optionalKey(Schema.Finite.check(Schema.isGreaterThan(0))),
+  height: Schema.optionalKey(Schema.Finite.check(Schema.isGreaterThan(0))),
+  /** Accessibility label (from `aria-label` or `<title>`). */
+  label: Schema.optionalKey(Schema.String),
+  items: Schema.Array(VectorItem).check(Schema.isMaxLength(MAX_VECTOR_ITEMS))
+})
+export type Vector = typeof Vector.Type
 
 const Fraction = Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 1 }))
 
@@ -187,6 +325,7 @@ export type Node =
   | typeof Button.Type
   | typeof Html.Type
   | typeof Range.Type
+  | Vector
 
 export const Node: Schema.Codec<Node> = Schema.Union([
   Schema.TaggedStruct("Stack", {
@@ -207,7 +346,8 @@ export const Node: Schema.Codec<Node> = Schema.Union([
   Badge,
   Button,
   Html,
-  Range
+  Range,
+  Vector
 ])
 
 export type NodeTag = Node["_tag"]

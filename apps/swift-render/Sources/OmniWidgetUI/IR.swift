@@ -182,13 +182,15 @@ public indirect enum Node: Decodable, Sendable {
     case text(String, style: String, tone: Tone)
     case stat(label: String, value: String, delta: String?, tone: Tone)
     case gauge(label: String?, value: Double, variant: String, tone: Tone)
-    case chart(kind: String, label: String?, points: [Double?])
+    case chart(ChartSpec)
     case list([ListItem])
     case image(src: String, alt: String?)
     case badge(String, tone: Tone)
     case button(String, Action)
     case range(spans: [Span], marker: Double?, labels: [RangeLabel])
     case html(String)
+    /// Vector graphics (a normalized SVG subset), drawn natively.
+    case vector(VectorGraphic)
     /// A Stack with `when`: drawn only while the condition holds.
     case conditional(StateCondition, Node)
     /// A Button whose action is `SetState`.
@@ -221,8 +223,8 @@ public indirect enum Node: Decodable, Sendable {
         case "Gauge": self = .gauge(label: try c.decodeIfPresent(String.self, forKey: .label),
                                     value: try c.decode(Double.self, forKey: .value),
                                     variant: try c.decodeIfPresent(String.self, forKey: .variant) ?? "bar", tone: tone())
-        case "Chart": self = .chart(kind: try c.decode(String.self, forKey: .kind), label: try c.decodeIfPresent(String.self, forKey: .label),
-                                    points: try c.decode([Double?].self, forKey: .points))
+        case "Chart": self = .chart(try ChartSpec(from: d))
+        case "Vector": self = .vector(try VectorGraphic(from: d))
         case "List":
             let items = try c.decode([ListItem].self, forKey: .items)
             if let page = try c.decodeIfPresent(Paging.self, forKey: .page) { self = .pagedList(items, page) } else { self = .list(items) }
@@ -241,6 +243,141 @@ public indirect enum Node: Decodable, Sendable {
         default: self = .html(try c.decodeIfPresent(String.self, forKey: .html) ?? "")
         }
     }
+}
+
+// MARK: Charts
+
+/// One more data series of a chart.
+public struct ChartSeries: Decodable, Sendable {
+    public let name: String?
+    public let points: [Double?]
+    public let tone: Tone?
+}
+
+public struct ChartThreshold: Decodable, Sendable {
+    public let value: Double
+    public let label: String?
+    public let tone: Tone?
+}
+
+/// The `Chart` node. Only `kind` and `points` are required (older charts have nothing else).
+public struct ChartSpec: Decodable, Sendable {
+    public let kind: String
+    public let label: String?
+    public let points: [Double?]
+    public let name: String?
+    public let tone: Tone?
+    public let series: [ChartSeries]?
+    public let xLabels: [String]?
+    public let yAxis: Bool?
+    public let threshold: ChartThreshold?
+    public let min: Double?
+    public let max: Double?
+
+    /// The primary series followed by `series`.
+    public var allSeries: [ChartSeries] {
+        [ChartSeries(name: name, points: points, tone: tone)] + (series ?? [])
+    }
+
+    /// The value range drawn (same rule as `chartRange` in packages/web).
+    public var range: (lo: Double, hi: Double) {
+        var values = allSeries.flatMap { $0.points.compactMap { $0 } }
+        if let threshold { values.append(threshold.value) }
+        let bar = kind == "bar"
+        let lo = min ?? (bar ? Swift.min(0, values.min() ?? 0) : values.min() ?? 0)
+        var hi = max ?? (bar ? Swift.max(1, values.max() ?? 1) : values.max() ?? 1)
+        if hi <= lo { hi = lo + 1 }
+        return (lo, hi)
+    }
+}
+
+// MARK: Vector graphics (packages/core/src/Svg.ts; docs/ir.md "Vector")
+
+/// A literal colour (`#rrggbb` / `#rrggbbaa`) or a widget colour (a tone, or "background").
+public enum VectorColor: Decodable, Sendable {
+    case color(String), tone(String)
+    enum K: String, CodingKey { case _tag, color, tone }
+    public init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: K.self)
+        if try c.decode(String.self, forKey: ._tag) == "Tone" { self = .tone(try c.decode(String.self, forKey: .tone)) }
+        else { self = .color(try c.decode(String.self, forKey: .color)) }
+    }
+}
+
+public struct GradientStop: Decodable, Sendable {
+    public let offset: Double
+    public let color: VectorColor
+    public let opacity: Double?
+}
+
+/// How a shape is filled or stroked; gradient coordinates are in viewBox units.
+public enum VectorPaint: Decodable, Sendable {
+    case solid(VectorColor)
+    case linear(x1: Double, y1: Double, x2: Double, y2: Double, stops: [GradientStop])
+    case radial(cx: Double, cy: Double, r: Double, stops: [GradientStop])
+    enum K: String, CodingKey { case _tag, x1, y1, x2, y2, cx, cy, r, stops }
+    public init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: K.self)
+        switch try c.decode(String.self, forKey: ._tag) {
+        case "Linear":
+            self = .linear(x1: try c.decode(Double.self, forKey: .x1), y1: try c.decode(Double.self, forKey: .y1),
+                           x2: try c.decode(Double.self, forKey: .x2), y2: try c.decode(Double.self, forKey: .y2),
+                           stops: try c.decode([GradientStop].self, forKey: .stops))
+        case "Radial":
+            self = .radial(cx: try c.decode(Double.self, forKey: .cx), cy: try c.decode(Double.self, forKey: .cy),
+                           r: try c.decode(Double.self, forKey: .r), stops: try c.decode([GradientStop].self, forKey: .stops))
+        default: self = .solid(try VectorColor(from: d))
+        }
+    }
+}
+
+public struct VectorPath: Decodable, Sendable {
+    /// Normalized path data: absolute M, L, Q, C, Z separated by single spaces.
+    public let d: String
+    public let fill: VectorPaint?
+    public let fillOpacity: Double?
+    public let fillRule: String?
+    public let stroke: VectorPaint?
+    public let strokeOpacity: Double?
+    public let strokeWidth: Double?
+    public let lineCap: String?
+    public let lineJoin: String?
+    public let miterLimit: Double?
+    public let dash: [Double]?
+    public let dashOffset: Double?
+}
+
+public struct VectorText: Decodable, Sendable {
+    public let text: String
+    public let x: Double
+    public let y: Double
+    public let size: Double
+    public let weight: Int?
+    public let anchor: String?
+    public let baseline: String?
+    public let fill: VectorPaint?
+    public let fillOpacity: Double?
+    /// `[a, b, c, d, e, f]`, as in SVG.
+    public let transform: [Double]?
+}
+
+public enum VectorItem: Decodable, Sendable {
+    case path(VectorPath), text(VectorText)
+    enum K: String, CodingKey { case _tag }
+    public init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: K.self)
+        if try c.decode(String.self, forKey: ._tag) == "Text" { self = .text(try VectorText(from: d)) }
+        else { self = .path(try VectorPath(from: d)) }
+    }
+}
+
+/// The `Vector` node: items drawn in order inside `viewBox` (`[x, y, width, height]`).
+public struct VectorGraphic: Decodable, Sendable {
+    public let viewBox: [Double]
+    public let width: Double?
+    public let height: Double?
+    public let label: String?
+    public let items: [VectorItem]
 }
 
 public struct Appearance: Decodable, Sendable { public let background: String?; public let foreground: String? }

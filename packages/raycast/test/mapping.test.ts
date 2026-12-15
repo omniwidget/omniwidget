@@ -240,3 +240,29 @@ describe("widget-local state", () => {
     roundTrips(second)
   })
 })
+
+describe("vectors and richer charts", () => {
+  const icon: Ir.Node = { _tag: "Vector", viewBox: [0, 0, 24, 24], label: "Sunny", items: [{ _tag: "Path", d: "M 0 0 L 24 24", stroke: { _tag: "Tone", tone: "default" } }] }
+
+  test("a vector is dropped and reported with its label", () => {
+    const c = toRaycast(widget(col(text("Lisbon", "caption", "muted"), text("14°", "display"), icon)))
+    expect(c.losses).toContain(`vector graphic "Sunny" dropped (Raycast templates can't draw vector graphics)`)
+    expect(c.losses.some((l) => l.includes("Vector node"))).toBe(false)
+  })
+
+  test("every series becomes a chart; area, labels and threshold are reported", () => {
+    const c = card(toRaycast(widget(col({
+      _tag: "Chart",
+      kind: "area",
+      label: "Visitors",
+      name: "This week",
+      points: [1, 2, 3],
+      series: [{ name: "Last week", points: [2, 2, 1] }],
+      xLabels: ["M", "T", "W"],
+      threshold: { value: 2 }
+    }))), "Charts")
+    expect(c.items.map((i) => [i.title, i.points])).toEqual([["Visitors · This week", [1, 2, 3]], ["Visitors · Last week", [2, 2, 1]]])
+    expect(c.losses).toContain(`area chart "Visitors" drawn as a line (Raycast charts are line charts)`)
+    expect(c.losses.some((l) => l.includes("threshold"))).toBe(true)
+  })
+})

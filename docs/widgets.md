@@ -36,7 +36,8 @@ loader that fails falls back to its sample.
 
 Between them they use every IR node except `Image` and `Html` (see the gaps
 below; `Raster` only comes from lowering), every action (`SetState` in the
-sun and weather widgets), both gauge variants and both chart kinds.
+sun and weather widgets), both gauge variants, every chart kind (line, bar,
+area; several series in Habits) and `Vector` (the weather icons).
 
 ## Sunrise & Sunset
 
@@ -51,13 +52,20 @@ next two weeks, four days at a time, with ‹ › buttons
 `@omniwidget/widget-weather` · refresh 15 min · sky-coloured background that
 follows the conditions (day, night, rain, snow, overcast).
 
-- **Small**: place, temperature, condition, high and low.
-- **Medium**: adds the chance of rain in the next 12 hours and a line chart of
-  the temperature over the next 12 hours.
+- **Small**: place, temperature, condition (with its icon), high and low.
+- **Medium**: adds the chance of rain in the next 12 hours and an area chart
+  of the temperature over the next 12 hours.
 - **Large**: adds feels-like, wind and humidity, a 24-hour chart with
-  **Temperature** and **Rain** tabs (a line of the temperature, bars of the
-  chance of rain; [widget-local state](ir.md#state)), and a list of the coming
-  hours.
+  **Temperature** and **Rain** tabs (an area of the temperature, bars of the
+  chance of rain, both with hour labels every 6 hours;
+  [widget-local state](ir.md#state)), and a list of the coming hours.
+
+The condition icon (sun, moon, clouds, fog, drizzle, rain, snow, storm; day
+and night) is a small SVG drawn natively as a [Vector](ir.md#vector): the
+cloud is `currentColor`, so it follows each sky palette, and the label is the
+condition for accessibility. Raycast drops it (it reports the loss); Adaptive
+Cards show the condition text. The list rows keep emoji, since list items are
+text.
 
 | Setting | Type | Default |
 |---|---|---|
@@ -179,8 +187,10 @@ file).
 - **Small**: a ring for today's progress, your best current streak, the next
   habit to do.
 - **Medium**: the ring and a list of habits with streaks and ✓ / ○ for today.
-- **Large**: adds a bar chart of habits done on each of the last 14 days, your
-  best-ever streak and an **Edit habits** button.
+- **Large**: adds a grouped bar chart comparing this week with the week
+  before, day by day (two series with a legend, weekday labels, and an "All"
+  threshold at the number of habits), your best-ever streak and an **Edit
+  habits** button.
 
 The button is a `Run` action, `open -t '<file>'` (hosts must ask before
 running commands).
@@ -216,6 +226,7 @@ What building these widgets showed about the IR, dialect and renderers.
 | In SwiftUI every horizontal stack filled the width, so a time row next to a city name drifted to the middle | rows hug their content unless `justify` is `between`/`end` |
 | On the web, gauges, charts and ranges inside a row collapsed to zero width; nested rows and badges got squeezed | greedy and fixed-size children in rows, matching SwiftUI |
 | On the web, list cells wrapped (SwiftUI truncates) and badges in columns stretched to full width | cells truncate; badges and buttons in columns hug their content |
+| A zero-value bar was invisible in SwiftUI (zero height) while the web drew a sliver | both use the same geometry: bars reach the bottom edge, so a zero is a 1-unit sliver (SwiftUI now uses Swift Charts) |
 
 ### Still missing
 
@@ -229,13 +240,14 @@ What building these widgets showed about the IR, dialect and renderers.
 - **`icon` on list items isn't drawn** by either renderer, so the widgets
   put emoji in the title instead.
 - **Images**: SwiftUI draws a placeholder for every `Image`, so no widget uses
-  one (weather uses emoji, not icons; PRs show no avatars). Needs image
-  loading (data URLs and files at least) in the Swift renderer.
+  one (PRs show no avatars). Needs image loading (data URLs and files at
+  least) in the Swift renderer. Icons no longer need it: draw them as
+  [vectors](html-dialect.md#vector-graphics).
 - **`Html`** isn't used either: SwiftUI shows a placeholder until hosts
-  snapshot it. An analog clock face for World Clocks is the obvious candidate.
-- **Charts have no axes or reference points.** The temperature line carries
-  its range in the label ("10° – 15°"); a high/low marker or a "now" line
-  would help.
+  snapshot it. An analog clock face for World Clocks could now be a `Vector`
+  instead.
+- **Charts** now have x labels, a y axis, series and thresholds, but no
+  markers on single points (a "now" dot, a high/low label).
 - **Fixed tone colours.** `accent`, `warning`, `danger` are tuned for light
   backgrounds; on dark widgets (World Clocks, Weather at night) they'd lack
   contrast, so those widgets avoid tones. Tones could be derived from the

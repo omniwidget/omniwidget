@@ -349,6 +349,9 @@ const countTags = (node: Ir.Node, into: Map<Ir.NodeTag, number>): Map<Ir.NodeTag
   return into
 }
 
+const vectorsOf = (node: Ir.Node): ReadonlyArray<Ir.Vector> =>
+  node._tag === "Vector" ? [node] : node._tag === "Stack" ? node.children.flatMap(vectorsOf) : node._tag === "Raster" ? vectorsOf(node.of) : []
+
 const chooseTemplate = (entries: ReadonlyArray<Entry>): RaycastTemplate => {
   const n = (k: Entry["kind"]) => entries.filter((e) => e.kind === k).length
   if (n("list") > 0) return "List"
@@ -369,7 +372,11 @@ export const toRaycast = (stateful: Ir.Widget, options: Options = {}): RaycastCa
   const widget = State.resolve(stateful, values, { actions: "keep" })
   const tags = countTags(widget.root, new Map())
   for (const [tag, n] of tags) {
+    if (tag === "Vector") continue
     if (!capabilities.nodes.has(tag) && tag !== "Raster") losses.push(`${n} ${tag} node${n === 1 ? "" : "s"} dropped (no template can show ${tag})`)
+  }
+  for (const v of vectorsOf(widget.root)) {
+    losses.push(`vector graphic${v.label ? ` "${v.label}"` : ""} dropped (Raycast templates can't draw vector graphics)`)
   }
   if (tags.has("Raster")) losses.push("Raster nodes dropped (Raycast templates can't show snapshots)")
   if (widget.appearance) losses.push("appearance colours ignored (Raycast themes cards itself)")
@@ -545,9 +552,18 @@ export const toRaycast = (stateful: Ir.Widget, options: Options = {}): RaycastCa
       for (const e of content) {
         switch (e.kind) {
           case "chart": {
-            const title = e.node.label ?? widget.title
-            if (e.node.kind === "bar") losses.push(`bar chart "${title}" drawn as a line (Raycast charts are line charts)`)
-            items.push({ id: id(title), title, points: e.node.points, ...(pending.length ? { accessories: pending.splice(0) } : {}) })
+            const c = e.node
+            const title = c.label ?? widget.title
+            if (c.kind !== "line") losses.push(`${c.kind} chart "${title}" drawn as a line (Raycast charts are line charts)`)
+            if (c.xLabels?.length || c.yAxis || c.threshold) {
+              losses.push(`axis labels, gridlines and threshold of chart "${title}" dropped (Raycast charts are sparklines)`)
+            }
+            // Every series is its own chart; a named primary series puts its name after the title.
+            const series = [{ name: c.name, points: c.points }, ...(c.series ?? [])]
+            series.forEach((s, k) => {
+              const t = series.length > 1 ? `${title} · ${s.name ?? `series ${k + 1}`}` : title
+              items.push({ id: id(t), title: t, points: s.points, ...(k === 0 && pending.length ? { accessories: pending.splice(0) } : {}) })
+            })
             break
           }
           case "stat":

@@ -119,9 +119,17 @@ Run `bun install` in the repository first.
   Stack×1, Stat×2, Chart×1.`, plus a warning line for each problem. The full
   result (including the IR) is in `structuredContent` for apps and the preview.
 - **Warnings.** The server flags an empty widget (nothing mapped to a node),
-  elements kept as raw HTML (`<svg>`, tables, custom elements: web surfaces
-  draw them but native widgets only show a snapshot), `data-run` actions (they
-  need the user's approval and can't run in a chat), and a missing title.
+  elements kept as raw HTML (web surfaces draw them but native widgets only
+  show a snapshot, or nothing), `data-run` actions (they need the user's
+  approval and can't run in a chat), and a missing title. Each raw-HTML
+  warning names the element and says what to use instead, one per distinct
+  problem (`rawAdvice` in `packages/mcp/src/Widgets.ts`), e.g.
+  `<svg>: unsupported SVG element <filter>: use paths and fills only (no blur
+  or shadow effects).`, `<canvas>: … Use data-chart for charts, or <svg> with
+  paths and fills for drawings.`, `<table>: use <dl> for label/value pairs, or
+  <ul> with data-accessory for rows.`, `<figure data-chart="pie">: data-chart
+  must be line, bar or area.` For an `<svg>` the reason comes from the same
+  converter the dialect uses ([Vector graphics](html-dialect.md#vector-graphics)).
 - **Chat → desktop.** Unless `show: false`, `create_widget` adds an instance
   with the widget's id to `instances.json` (at `position`, or the next spot
   in a cascade from the top left), keeping any keys it doesn't know. widgetd

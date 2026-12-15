@@ -293,6 +293,8 @@ export const textOf = (n: Ir.Node): string => {
     case "Badge":
     case "Button":
       return n.label
+    case "Vector":
+      return n.label ?? ""
     case "Html":
       return n.html.replace(/<(script|style)[\s\S]*?<\/\1>/gi, " ").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim()
     case "Stack":
@@ -607,20 +609,21 @@ const chart = (ctx: Ctx, c: Extract<Ir.Node, { _tag: "Chart" }>): Element => {
   if (ctx.options.teams) {
     const fallback: Element = { type: "Container", id, items: [...label, bars] }
     const title = c.label ? { title: bind(ctx, c.label, "label") } : {}
-    return c.kind === "line"
+    const xOf = (x: number) => c.xLabels?.[x] || x + 1
+    return c.kind !== "bar"
       ? {
         type: "Chart.Line",
         ...title,
-        data: [{
-          legend: c.label ?? "Series",
-          values: c.points.flatMap((y, x) => (y === null ? [] : [{ x: x + 1, y: bind(ctx, y, "y") }]))
-        }],
+        data: [{ name: c.name, points: c.points }, ...(c.series ?? [])].map((s, k) => ({
+          legend: s.name ?? (k === 0 ? c.label ?? "Series" : `Series ${k + 1}`),
+          values: s.points.flatMap((y, x) => (y === null ? [] : [{ x: xOf(x), y: bind(ctx, y, "y") }]))
+        })),
         fallback
       }
       : {
         type: "Chart.VerticalBar",
         ...title,
-        data: c.points.flatMap((y, x) => (y === null ? [] : [{ x: String(x + 1), y: bind(ctx, y, "y") }])),
+        data: c.points.flatMap((y, x) => (y === null ? [] : [{ x: String(xOf(x)), y: bind(ctx, y, "y") }])),
         fallback
       }
   }
@@ -758,6 +761,7 @@ const node = (ctx: Ctx, n: Ir.Node): Array<Element> => {
       return text ? [textBlock(ctx, text, { isSubtle: true, wrap: true })] : []
     }
     case "Html":
+    case "Vector":
       // Only reached when a caller skips lowering; same as a Raster without a snapshot.
       return node(ctx, { _tag: "Raster", of: n })
   }

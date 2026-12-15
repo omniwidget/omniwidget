@@ -1,0 +1,10 @@
+<!-- What Inkscape writes: sodipodi/inkscape attributes, style="", matrix transforms, ellipses. Written for omniwidget. -->
+<svg xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd" xmlns="http://www.w3.org/2000/svg" xmlns:svg="http://www.w3.org/2000/svg" width="48mm" height="48mm" viewBox="0 0 48 48" version="1.1" id="svg5" inkscape:version="1.3 (0e150ed6c4, 2023-07-21)" sodipodi:docname="leaf.svg">
+  <sodipodi:namedview id="namedview7" pagecolor="#ffffff" bordercolor="#000000" inkscape:zoom="4" />
+  <defs id="defs2" />
+  <g inkscape:label="Layer 1" inkscape:groupmode="layer" id="layer1" transform="matrix(1.2,0,0,1.2,-4.8,-4.8)">
+    <path style="fill:#4caf50;fill-opacity:1;stroke:#2e7d32;stroke-width:0.8;stroke-linejoin:round" d="m 8,32 c 0,-14 10,-24 26,-24 0,16 -10,26 -26,24 z" id="path1" />
+    <path style="fill:none;stroke:#2e7d32;stroke-width:0.8;stroke-linecap:round" d="M 8,32 26,14" id="path2" />
+    <ellipse style="fill:#ffffff;fill-opacity:0.35;stroke:none" id="ellipse1" cx="22" cy="18" rx="3" ry="1.5" transform="rotate(-45,22,18)" />
+  </g>
+</svg>

@@ -77,6 +77,197 @@ const setControl = (s: StateCtx | undefined, a: Ir.SetState, draw: (tag: "label"
   }).join("")
 }
 
+/** Tone colours, the same as the `.ow-tone-*` classes and the SwiftUI renderer. */
+const TONES: Record<Exclude<Ir.Tone, "default" | "muted">, string> = {
+  accent: "#0a64d6",
+  success: "#1f8a3b",
+  warning: "#b26a00",
+  danger: "#c4302b"
+}
+const MUTED = "color-mix(in srgb,var(--fg) 68%,transparent)"
+const toneCss = (t: Ir.Tone | "background"): string =>
+  t === "default" ? "var(--fg)" : t === "muted" ? MUTED : t === "background" ? "var(--bg)" : TONES[t]
+
+// ── charts ──────────────────────────────────────────────────────────────────
+// Marks are drawn in a 100 × 30 box stretched to the plot (40 pt high). The
+// SwiftUI renderer (ChartView, Swift Charts) uses the same geometry: values
+// map lo → 29 and hi → 1, bars and areas reach the bottom (30).
+
+/** Short tick labels: 12, 1.5, 12k, 3.4M. Same rule in Swift (`chartTick`). */
+export const chartTick = (v: number): string => {
+  const a = Math.abs(v)
+  const trim = (x: number) => (Math.round(x * 10) / 10).toString()
+  return a >= 1e6 ? `${trim(v / 1e6)}M` : a >= 1e4 ? `${trim(v / 1e3)}k` : Number.isInteger(v) ? String(v) : trim(v)
+}
+
+export interface ChartSeriesGeometry {
+  readonly name?: string | undefined
+  readonly points: ReadonlyArray<number | null>
+  /** CSS colour. */
+  readonly color: string
+}
+
+/** The value range a chart is drawn in, shared by every renderer. */
+export const chartRange = (c: Ir.Chart): { readonly lo: number; readonly hi: number } => {
+  const values = [c.points, ...(c.series ?? []).map((s) => s.points)].flat().filter((p): p is number => p !== null)
+  if (c.threshold) values.push(c.threshold.value)
+  const bar = c.kind === "bar"
+  let lo = c.min ?? (bar ? Math.min(0, ...values) : values.length ? Math.min(...values) : 0)
+  let hi = c.max ?? (bar ? Math.max(1, ...values) : values.length ? Math.max(...values) : 1)
+  if (hi <= lo) hi = lo + 1
+  return { lo, hi }
+}
+
+const seriesOf = (c: Ir.Chart): Array<ChartSeriesGeometry> => {
+  const fallback = ["var(--fg)", "color-mix(in srgb,var(--fg) 45%,transparent)", "color-mix(in srgb,var(--fg) 25%,transparent)"]
+  return [{ name: c.name, points: c.points, tone: c.tone }, ...(c.series ?? [])].map((s, i) => ({
+    name: s.name,
+    points: s.points,
+    color: s.tone ? toneCss(s.tone) : fallback[Math.min(i, 2)]!
+  }))
+}
+
+const n3 = (v: number) => (Math.round(v * 1000) / 1000).toString()
+
+const chart = (c: Ir.Chart): string => {
+  const series = seriesOf(c)
+  const count = Math.max(1, ...series.map((s) => s.points.length))
+  const { lo, hi } = chartRange(c)
+  const y = (v: number) => 29 - ((Math.min(hi, Math.max(lo, v)) - lo) / (hi - lo)) * 28
+  const step = 100 / Math.max(1, count - 1)
+  const slot = 100 / count
+  const marks: Array<string> = []
+  if (c.yAxis) {
+    for (const gy of [1, 15, 29]) marks.push(`<line class="ow-chart-grid" x1="0" x2="100" y1="${gy}" y2="${gy}"/>`)
+  }
+  if (c.kind === "bar") {
+    const k = series.length
+    const inner = k > 1 ? Math.min(0.4, slot / 20) : 0
+    const sub = (slot - 2) / k
+    series.forEach((s, j) =>
+      s.points.forEach((p, i) => {
+        if (p === null) return
+        const x = i * slot + 1 + j * sub
+        marks.push(`<rect x="${n3(x)}" width="${n3(Math.max(0.1, sub - inner))}" y="${n3(y(p))}" height="${n3(30 - y(p))}" style="fill:${s.color}"/>`)
+      })
+    )
+  } else {
+    for (const s of series) {
+      // Runs of points between gaps.
+      const runs: Array<Array<[number, number]>> = [[]]
+      s.points.forEach((p, i) => {
+        if (p === null) runs.push([])
+        else runs[runs.length - 1]!.push([i * step, y(p)])
+      })
+      for (const run of runs.filter((r) => r.length > 0)) {
+        const pts = run.map(([x, yy]) => `${n3(x)},${n3(yy)}`).join(" ")
+        if (c.kind === "area") {
+          marks.push(`<polygon points="${n3(run[0]![0])},30 ${pts} ${n3(run[run.length - 1]![0])},30" style="fill:${s.color};fill-opacity:.22"/>`)
+        }
+        marks.push(`<polyline points="${pts}" style="fill:none;stroke:${s.color}" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/>`)
+      }
+    }
+  }
+  const t = c.threshold
+  const tColor = t ? toneCss(t.tone ?? "muted") : ""
+  if (t) {
+    marks.push(`<line x1="0" x2="100" y1="${n3(y(t.value))}" y2="${n3(y(t.value))}" style="stroke:${tColor}" stroke-width="1" stroke-dasharray="3 2" vector-effect="non-scaling-stroke"/>`)
+  }
+  const named = series.filter((s) => s.name)
+  const legend = series.length > 1 && named.length > 0
+    ? `<div class="ow-chart-legend">${named.map((s) => `<span><i style="background:${s.color}"></i>${esc(s.name!)}</span>`).join("")}</div>`
+    : ""
+  const head = c.label || legend
+    ? `<figcaption class="ow-chart-head">${c.label ? `<span class="ow-caption ow-tone-muted">${esc(c.label)}</span>` : ""}${legend}</figcaption>`
+    : ""
+  // The label sits above the rule, or below it when the rule is near the top (where the legend is).
+  const tLabel = t?.label
+    ? `<span class="ow-chart-tlabel" style="${y(t.value) < 10 ? `top:${n3((y(t.value) / 30) * 100)}%;margin-top:2px` : `bottom:${n3(((30 - y(t.value)) / 30) * 100)}%;margin-bottom:2px`};color:${tColor}">${esc(t.label)}</span>`
+    : ""
+  const plot = `<div class="ow-chart-plot"><svg viewBox="0 0 100 30" preserveAspectRatio="none">${marks.join("")}</svg>${tLabel}</div>`
+  const axis = c.yAxis
+    ? `<div class="ow-chart-y"><span>${esc(chartTick(hi))}</span><span>${esc(chartTick((lo + hi) / 2))}</span><span>${esc(chartTick(lo))}</span></div>`
+    : ""
+  const labels = c.xLabels?.some((l) => l !== "")
+    ? `<div class="ow-chart-x">${c.xLabels.slice(0, count).map((l, i) => {
+      if (l === "") return ""
+      const bar = c.kind === "bar"
+      const first = i === 0
+      const last = i === count - 1 && count > 1
+      const at = bar ? (first ? 0 : last ? 100 : (i + 0.5) * slot) : i * step
+      const shift = first ? "0" : last ? "-100%" : "-50%"
+      return `<span style="left:${n3(at)}%;transform:translateX(${shift})">${esc(l)}</span>`
+    }).join("")}</div>`
+    : ""
+  return `<figure class="ow-chart">${head}<div class="ow-chart-body"><div class="ow-chart-main">${plot}${labels}</div>${axis}</div></figure>`
+}
+
+// ── vectors ─────────────────────────────────────────────────────────────────
+
+let vseq = 0
+
+const colorCss = (c: Ir.VectorColor): string => (c._tag === "Color" ? c.color : toneCss(c.tone))
+
+/** A paint as a CSS value, adding gradient definitions to `defs`. */
+const paintCss = (p: Ir.Paint, defs: Array<string>, uid: string): string => {
+  if (p._tag === "Color" || p._tag === "Tone") return colorCss(p)
+  const id = `${uid}-${defs.length}`
+  const stops = p.stops.map((s) =>
+    `<stop offset="${n3(s.offset)}" style="stop-color:${colorCss(s.color)}${s.opacity !== undefined ? `;stop-opacity:${n3(s.opacity)}` : ""}"/>`
+  ).join("")
+  defs.push(
+    p._tag === "Linear"
+      ? `<linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="${n3(p.x1)}" y1="${n3(p.y1)}" x2="${n3(p.x2)}" y2="${n3(p.y2)}">${stops}</linearGradient>`
+      : `<radialGradient id="${id}" gradientUnits="userSpaceOnUse" cx="${n3(p.cx)}" cy="${n3(p.cy)}" r="${n3(p.r)}">${stops}</radialGradient>`
+  )
+  return `url(#${id})`
+}
+
+/**
+ * A `Vector` as inline SVG. Everything is written from the validated IR
+ * (numbers, normalized path data, escaped text, colours from a closed set),
+ * so no markup from the source survives.
+ */
+const vector = (v: Ir.Vector): string => {
+  const uid = `ow-v${++vseq}`
+  const defs: Array<string> = []
+  const body = v.items.map((it) => {
+    if (it._tag === "Text") {
+      const style = [
+        `font-size:${n3(it.size)}px`,
+        it.weight !== undefined ? `font-weight:${it.weight}` : "",
+        `fill:${it.fill ? paintCss(it.fill, defs, uid) : "none"}`,
+        it.fillOpacity !== undefined ? `fill-opacity:${n3(it.fillOpacity)}` : ""
+      ].filter(Boolean).join(";")
+      const baseline = it.baseline === "middle" ? ` dominant-baseline="central"` : it.baseline === "hanging" ? ` dominant-baseline="hanging"` : ""
+      const anchor = it.anchor && it.anchor !== "start" ? ` text-anchor="${it.anchor}"` : ""
+      const transform = it.transform ? ` transform="matrix(${it.transform.map(n3).join(" ")})"` : ""
+      return `<text x="${n3(it.x)}" y="${n3(it.y)}"${anchor}${baseline}${transform} style="${style}">${esc(it.text)}</text>`
+    }
+    const style = [
+      `fill:${it.fill ? paintCss(it.fill, defs, uid) : "none"}`,
+      it.fillOpacity !== undefined ? `fill-opacity:${n3(it.fillOpacity)}` : "",
+      it.fillRule === "evenodd" ? "fill-rule:evenodd" : "",
+      it.stroke ? `stroke:${paintCss(it.stroke, defs, uid)}` : "",
+      it.stroke && it.strokeOpacity !== undefined ? `stroke-opacity:${n3(it.strokeOpacity)}` : "",
+      it.stroke ? `stroke-width:${n3(it.strokeWidth ?? 1)}` : "",
+      it.stroke && it.lineCap ? `stroke-linecap:${it.lineCap}` : "",
+      it.stroke && it.lineJoin ? `stroke-linejoin:${it.lineJoin}` : "",
+      it.stroke && it.miterLimit !== undefined ? `stroke-miterlimit:${n3(it.miterLimit)}` : "",
+      it.stroke && it.dash?.length ? `stroke-dasharray:${it.dash.map(n3).join(" ")}` : "",
+      it.stroke && it.dashOffset !== undefined ? `stroke-dashoffset:${n3(it.dashOffset)}` : ""
+    ].filter(Boolean).join(";")
+    return `<path d="${esc(it.d)}" style="${style}"/>`
+  }).join("")
+  const size = [
+    v.width !== undefined ? `width:${n3(v.width)}px` : v.height === undefined ? "width:100%" : "",
+    v.height !== undefined ? `height:${n3(v.height)}px` : ""
+  ].filter(Boolean).join(";")
+  const a11y = v.label ? `role="img" aria-label="${esc(v.label)}"` : `aria-hidden="true"`
+  const sized = v.width !== undefined || v.height !== undefined ? " ow-vector-sized" : ""
+  return `<svg class="ow-vector${sized}" viewBox="${v.viewBox.map(n3).join(" ")}" style="${size}" ${a11y}>${defs.length ? `<defs>${defs.join("")}</defs>` : ""}${body}</svg>`
+}
+
 const node = (n: Ir.Node, s?: StateCtx): string => {
   switch (n._tag) {
     case "Stack": {
@@ -99,18 +290,8 @@ const node = (n: Ir.Node, s?: StateCtx): string => {
       return n.variant === "ring"
         ? `<div class="ow-gauge ow-ring"><div class="ow-ring-dial"><svg viewBox="0 0 44 44"><circle class="ow-ring-track" cx="22" cy="22" r="19.5"/><circle class="ow-ring-fill ow-tone-${n.tone ?? "default"}" cx="22" cy="22" r="19.5" pathLength="100" stroke-dasharray="${(n.value * 100).toFixed(2)} 100"/></svg><span>${Math.round(n.value * 100)}%</span></div>${n.label ? `<div class="ow-caption ow-tone-muted">${esc(n.label)}</div>` : ""}</div>`
         : `<div class="ow-gauge">${n.label ? `<div class="ow-caption ow-tone-muted">${esc(n.label)}</div>` : ""}<div class="ow-track"><div class="ow-fill ow-tone-${n.tone ?? "default"}" style="width:${pct(n.value)}"></div></div></div>`
-    case "Chart": {
-      const values = n.points.filter((p): p is number => p !== null)
-      // Bars stand on zero; a line fills the height between its extremes.
-      const max = n.kind === "line" && values.length ? Math.max(...values) : Math.max(1, ...values)
-      const min = n.kind === "line" && values.length ? Math.min(...values) : Math.min(0, ...values)
-      const step = 100 / Math.max(1, n.points.length - 1)
-      const y = (v: number) => 30 - ((v - min) / (max - min || 1)) * 28 - 1
-      const body = n.kind === "line"
-        ? `<polyline fill="none" stroke="currentColor" stroke-width="1.5" vector-effect="non-scaling-stroke" points="${n.points.map((p, i) => p === null ? "" : `${i * step},${y(p)}`).filter(Boolean).join(" ")}"/>`
-        : n.points.map((p, i) => p === null ? "" : `<rect x="${i * (100 / n.points.length) + 1}" width="${100 / n.points.length - 2}" y="${y(p)}" height="${30 - y(p)}" fill="currentColor"/>`).join("")
-      return `<figure class="ow-chart">${n.label ? `<figcaption class="ow-caption ow-tone-muted">${esc(n.label)}</figcaption>` : ""}<svg viewBox="0 0 100 30" preserveAspectRatio="none">${body}</svg></figure>`
-    }
+    case "Chart":
+      return chart(n)
     case "List": {
       const cells = (i: typeof Ir.ListItem.Type) =>
         `<div class="ow-item-title">${esc(i.title)}</div><div class="ow-item-sub">${esc(i.subtitle ?? "")}</div><div class="ow-item-acc">${esc(i.accessory ?? "")}</div>`
@@ -143,6 +324,8 @@ const node = (n: Ir.Node, s?: StateCtx): string => {
       ).join("")}</div></div>${n.labels?.length ? `<div class="ow-range-labels">${n.labels.map((l) => `<span style="left:${pct(l.at)}">${esc(l.text)}</span>`).join("")}</div>` : ""}</div>`
     case "Html":
       return `<div class="ow-html">${n.html}</div>`
+    case "Vector":
+      return vector(n)
     case "Raster":
       return node(n.of, s)
   }
@@ -194,7 +377,22 @@ export const CSS = `
 .ow-ring-dial span{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:600;font-variant-numeric:tabular-nums}
 .ow-track{height:8px;border-radius:4px;background:color-mix(in srgb,var(--fg) 16%,transparent);overflow:hidden}
 .ow-fill{height:100%;background:currentColor}
-.ow-chart{margin:0}.ow-chart svg{width:100%;height:40px;display:block}
+.ow-chart{margin:0;display:flex;flex-direction:column;gap:4px;min-width:0}
+.ow-chart-head{display:flex;justify-content:space-between;align-items:baseline;gap:8px;min-width:0}
+.ow-chart-head>.ow-caption{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.ow-chart-legend{display:flex;gap:8px;font-size:10px;color:color-mix(in srgb,var(--fg) 68%,transparent);white-space:nowrap;flex-shrink:0}
+.ow-chart-legend i{display:inline-block;width:6px;height:6px;border-radius:50%;margin-right:3px;vertical-align:1px}
+.ow-chart-body{display:flex;gap:4px;align-items:flex-start}
+.ow-chart-main{flex:1;min-width:0}
+.ow-chart-plot{position:relative}
+.ow-chart-plot svg{width:100%;height:40px;display:block;overflow:visible}
+.ow-chart-grid{stroke:color-mix(in srgb,var(--fg) 18%,transparent);stroke-width:.5px;vector-effect:non-scaling-stroke}
+.ow-chart-tlabel{position:absolute;right:0;font-size:9px;line-height:1;white-space:nowrap}
+.ow-chart-y{height:48px;display:flex;flex-direction:column;justify-content:space-between;font-size:9px;line-height:1;color:color-mix(in srgb,var(--fg) 68%,transparent);font-variant-numeric:tabular-nums;text-align:right;margin:-4px 0}
+.ow-chart-x{position:relative;height:12px;margin-top:3px;font-size:9px;line-height:12px;color:color-mix(in srgb,var(--fg) 68%,transparent)}
+.ow-chart-x span{position:absolute;white-space:nowrap}
+.ow-vector{display:block;flex-shrink:1;min-width:0;overflow:hidden}
+.ow-row>.ow-vector-sized{flex-shrink:0}
 .ow-badge{display:inline-block;white-space:nowrap;padding:1px 7px;border-radius:999px;font-size:12px;font-weight:600;background:color-mix(in srgb,currentColor 14%,transparent)}
 label.ow-button,span.ow-button{display:inline-block;user-select:none;-webkit-user-select:none}
 label.ow-item{cursor:pointer}
@@ -246,7 +444,7 @@ export const render = (w: Ir.Widget, options: RenderOptions = {}): string => {
 export const WebOutput: Adapters.OutputAdapter<string> = {
   name: "web",
   capabilities: {
-    nodes: new Set<Ir.NodeTag>(["Stack", "Text", "Stat", "Gauge", "Chart", "List", "Image", "Badge", "Button", "Range", "Html", "Raster"])
+    nodes: new Set<Ir.NodeTag>(["Stack", "Text", "Stat", "Gauge", "Chart", "List", "Image", "Badge", "Button", "Range", "Html", "Raster", "Vector"])
   },
   render: (w) => Effect.succeed(render(w))
 }
