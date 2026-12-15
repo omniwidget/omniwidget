@@ -3,7 +3,7 @@
  * Behind a service so tests (and other hosts) can swap it.
  */
 import { mkdirSync, watch as fsWatch } from "node:fs"
-import { mkdir, rename, rm } from "node:fs/promises"
+import { mkdir, readdir, rename, rm } from "node:fs/promises"
 import { dirname } from "node:path"
 import { Cause, Context, Effect, Layer, Option, Queue, Schema, Stream } from "effect"
 
@@ -18,7 +18,10 @@ export class Files extends Context.Service<Files, {
   readonly read: (path: string) => Effect.Effect<Option.Option<string>, FileError>
   /** Writes a sibling temp file and renames it over `path`, so readers never see half a file. */
   readonly writeAtomic: (path: string, content: string) => Effect.Effect<void, FileError>
+  /** Removes a file or a directory (recursively); nothing if it's missing. */
   readonly remove: (path: string) => Effect.Effect<void, FileError>
+  /** Names of the entries in `dir`; empty when it doesn't exist. */
+  readonly list: (dir: string) => Effect.Effect<ReadonlyArray<string>, FileError>
   /**
    * Emits whenever `file` in `dir` may have changed (including atomic
    * replaces); `file` may be a predicate on the name. Creates `dir` if needed.
@@ -46,8 +49,17 @@ export class Files extends Context.Service<Files, {
       }),
     remove: (path) =>
       Effect.tryPromise({
-        try: () => rm(path, { force: true }),
+        try: () => rm(path, { force: true, recursive: true }),
         catch: (cause) => new FileError({ path, op: "remove", cause })
+      }),
+    list: (dir) =>
+      Effect.tryPromise({
+        try: () =>
+          readdir(dir).catch((e: NodeJS.ErrnoException) => {
+            if (e.code === "ENOENT") return []
+            throw e
+          }),
+        catch: (cause) => new FileError({ path: dir, op: "list", cause })
       }),
     watch: (dir, file) =>
       Stream.callback<void, FileError>((queue) =>

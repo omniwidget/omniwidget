@@ -6,7 +6,15 @@ import SwiftUI
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
-        MainActor.assumeIsolated { AppModel.shared.start() }
+        MainActor.assumeIsolated {
+            AppModel.shared.start()
+            SettingsModel.shared.start()
+            // `--settings [approvals]`: open the Settings window on launch.
+            if let i = CommandLine.arguments.firstIndex(of: "--settings") {
+                let tab: SettingsTab = CommandLine.arguments.dropFirst(i + 1).first == "approvals" ? .approvals : .widgets
+                SettingsWindow.show(tab: tab)
+            }
+        }
     }
 }
 
@@ -22,6 +30,7 @@ struct CompanionApp: App {
 
 struct MenuContent: View {
     @ObservedObject var model: AppModel
+    @ObservedObject var settings = SettingsModel.shared
 
     var body: some View {
         if model.fileMissing {
@@ -37,6 +46,10 @@ struct MenuContent: View {
         Picker("Widgets Sit", selection: Binding(get: { model.panelLevel }, set: { model.setPanelLevel($0) })) {
             Text("On the Desktop").tag(PanelLevel.desktop)
             Text("Above Windows").tag(PanelLevel.floating)
+        }
+        Button("Settings…") { SettingsWindow.show() }.keyboardShortcut(",")
+        Button(settings.pending.isEmpty ? "Approvals…" : "Approvals (\(settings.pending.count) waiting)…") {
+            SettingsWindow.show(tab: .approvals)
         }
         Button("Open Data Folder") { NSWorkspace.shared.open(DataDir.url) }
         Button("Reload") { model.reloadInstances(); model.reloadWidgets() }.keyboardShortcut("r")

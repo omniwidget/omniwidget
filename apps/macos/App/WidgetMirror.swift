@@ -18,6 +18,8 @@ final class WidgetMirror {
         }
         NSLog("omniwidget: mirroring \(DataDir.url.path) → \(group.path)")
         sync()
+        // New raster PNGs are written into subdirectories the watchers don't see.
+        Rasterizer.shared.onChange.append { [weak self] in self?.schedule() }
         watchers = [
             PathWatcher(DataDir.url) { [weak self] in self?.schedule() },
             PathWatcher(DataDir.instancesFile, isDirectory: false) { [weak self] in self?.schedule() },
@@ -33,10 +35,11 @@ final class WidgetMirror {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: work)
     }
 
-    /// Copies instances.json and instances/*.json (the IR; the .html web tiles
-    /// are useless to WidgetKit) when they differ, removes files widgetd
-    /// removed, and reloads the widget timelines if anything changed.
-    /// Returns the number of files written or removed.
+    /// Copies instances.json, instances/*.json (the IR in every size; the
+    /// .html web tiles are useless to WidgetKit) and the raster PNGs in
+    /// instances/*.raster/ when they differ, removes files widgetd (or the
+    /// rasterizer) removed, and reloads the widget timelines if anything
+    /// changed. Returns the number of files written or removed.
     @discardableResult
     func sync() -> Int {
         guard let groupFile = AppGroup.instancesFile, let groupDir = AppGroup.instancesDir else { return 0 }
@@ -52,20 +55,35 @@ final class WidgetMirror {
             }
         }
 
+        /// Mirrors the files of `from` passing `keep` into `to`, and removes everything else in `to`
+        /// (except the directories in `dirs`, which are mirrored the same way, one level down).
+        func mirror(_ from: URL, _ to: URL, keep: (URL) -> Bool, dirs: (URL) -> Bool) {
+            try? fm.createDirectory(at: to, withIntermediateDirectories: true)
+            let entries = (try? fm.contentsOfDirectory(at: from, includingPropertiesForKeys: nil)) ?? []
+            var names = Set<String>()
+            for entry in entries {
+                if dirs(entry) {
+                    names.insert(entry.lastPathComponent)
+                    mirror(entry, to.appendingPathComponent(entry.lastPathComponent, isDirectory: true),
+                           keep: { $0.pathExtension == "png" }, dirs: { _ in false })
+                } else if keep(entry) {
+                    names.insert(entry.lastPathComponent)
+                    copy(entry, to.appendingPathComponent(entry.lastPathComponent))
+                }
+            }
+            for stale in (try? fm.contentsOfDirectory(at: to, includingPropertiesForKeys: nil)) ?? []
+            where !names.contains(stale.lastPathComponent) {
+                if (try? fm.removeItem(at: stale)) != nil { changes += 1 }
+            }
+        }
+
         if fm.fileExists(atPath: DataDir.instancesFile.path) {
             copy(DataDir.instancesFile, groupFile)
         } else if (try? fm.removeItem(at: groupFile)) != nil {
             changes += 1
         }
-
-        let sources = ((try? fm.contentsOfDirectory(at: DataDir.instancesDir, includingPropertiesForKeys: nil)) ?? [])
-            .filter { $0.pathExtension == "json" }
-        let names = Set(sources.map(\.lastPathComponent))
-        for src in sources { copy(src, groupDir.appendingPathComponent(src.lastPathComponent)) }
-        for stale in (try? fm.contentsOfDirectory(at: groupDir, includingPropertiesForKeys: nil)) ?? []
-        where !names.contains(stale.lastPathComponent) {
-            if (try? fm.removeItem(at: stale)) != nil { changes += 1 }
-        }
+        mirror(DataDir.instancesDir, groupDir,
+               keep: { $0.pathExtension == "json" }, dirs: { $0.pathExtension == "raster" })
 
         if changes > 0 { WidgetCenter.shared.reloadTimelines(ofKind: omniwidgetKind) }
         return changes

@@ -1,6 +1,7 @@
 // omniwidget companion: floating desktop widgets drawn from widgetd's output.
 //   omniwidget-companion                  run the menu bar app
 //   omniwidget-companion --snapshot <dir> render every instance to PNGs and exit
+//   omniwidget-companion --settings [approvals]   run, with the Settings window open
 import AppKit
 
 let args = CommandLine.arguments

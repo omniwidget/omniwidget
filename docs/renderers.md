@@ -45,8 +45,10 @@ A Swift package with two products:
 apps/swift-render/.build/release/owrender out/sun-large.json out/sun-large.png 2
 ```
 
-`Html` nodes show a placeholder in SwiftUI; hosts should lower the widget first
-so those nodes arrive as rasterized images.
+`Html` and `Raster` nodes are drawn from a snapshot PNG when the host sets
+`owRasterDirectory` (see below), else as a placeholder (`Raster` falls back
+to drawing its content). `owrender` finds widgetd's raster directory next to
+the JSON by itself.
 
 ## Shared layout rules
 
@@ -171,7 +173,25 @@ const toSnapshot = lowered ? Fidelity.rasterTargets(lowered) : []
 
 `rasterTargets` lists the nodes a host must snapshot (render with the web
 adapter in an offscreen web view, capture a PNG) before handing the widget to a
-surface that can't draw them. Snapshotting in the companion app is not built yet: today native hosts show a placeholder for `Html` nodes.
+surface that can't draw them.
+
+Snapshots are a last resort for content with no native equivalent. The
+convention between widgetd, the companion app and the SwiftUI renderer:
+
+- **Targets**: every `Html` node, and every `Raster` node (snapshotting its
+  `of`), that isn't inside another target (`packages/daemon/src/Raster.ts`).
+- **Path**: the node's index path from the widget's root — the child
+  indexes of the stacks on the way, joined with dots (`0`, `1.2`); `root`
+  when the root itself is the target. Swift: `rasterPathName`.
+- **Files**: `instances/<id>.<size>.raster/<path>.html` (widgetd: just that
+  node through `@omniwidget/web`, with the widget's colours, on a
+  transparent page, at most the widget's content box wide and high, else as
+  small as its content) and `<path>.png` beside it (the host: the
+  `.ow-widget` element, exactly 2x).
+- **Drawing**: `WidgetView` reads `<owRasterDirectory>/<path>.png` and draws
+  it at half its pixel size, shrunk to fit if needed, never enlarged. The
+  directory for `<id>.<size>.json` is `<id>.<size>.raster`, and for `<id>.json`
+  it is `<id>.<doc.size>.raster` (`rasterDirectory(forWidgetJSON:size:)`).
 
 ## Adding a renderer
 

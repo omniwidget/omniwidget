@@ -1,6 +1,7 @@
 // --widget-snapshot <dir>: mirror the data dir into the App Group once, then
 // render every instance — read back from the App Group, as the extension
-// reads it — in every widget family, with the extension's own content view in
+// reads it, with the layout widgetd built for each family's size and the
+// raster snapshots (rasterized first, like the running app does) — in every widget family, with the extension's own content view in
 // a WidgetKit-like frame (16 pt content margins, container background,
 // rounded corners). Writes <dir>/<id>-<family>.png and <dir>/widgets.png.
 import AppKit
@@ -15,6 +16,8 @@ enum WidgetSnapshot {
             FileHandle.standardError.write("no App Group container (OmniwidgetAppGroup=\(AppGroup.id ?? "unset"))\n".data(using: .utf8)!)
             return 1
         }
+        let rasters = await Rasterizer.shared.runAll()
+        if rasters > 0 { print("rasterized \(rasters) node(s)") }
         let changed = WidgetMirror.shared.sync()
         print("mirrored \(DataDir.url.path) → \(group.path) (\(changed) files changed)")
 
@@ -23,7 +26,7 @@ enum WidgetSnapshot {
             FileHandle.standardError.write("no instances in the App Group; run widgetd first\n".data(using: .utf8)!)
             return 1
         }
-        var rows: [(id: String, doc: WidgetDocument)] = []
+        var rows: [(id: String, doc: WidgetDocument, families: [FamilyDocument])] = []
         var failures = 0
         for instance in instances {
             guard let doc = GroupStore.document(instance.id) else {
@@ -31,11 +34,14 @@ enum WidgetSnapshot {
                 failures += 1
                 continue
             }
-            rows.append((instance.id, doc))
-            for (family, size) in widgetFamilySizes {
+            let families = widgetFamilySizes.map { family, _ in
+                GroupStore.document(instance.id, family: family) ?? FamilyDocument(doc: doc, rasters: nil)
+            }
+            rows.append((instance.id, doc, families))
+            for ((family, size), found) in zip(widgetFamilySizes, families) {
                 let out = dir.appendingPathComponent("\(instance.id)-\(family).png")
-                if write(WidgetFrame(doc: doc, size: size), to: out, scale: scale) {
-                    print("\(instance.id) (\(instance.size)) as \(family) → \(out.path)")
+                if write(WidgetFrame(doc: found.doc, rasters: found.rasters, size: size), to: out, scale: scale) {
+                    print("\(instance.id) (\(instance.size)) as \(family), \(found.doc.size) layout → \(out.path)")
                 } else {
                     failures += 1
                 }
@@ -48,8 +54,8 @@ enum WidgetSnapshot {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("\(row.id) · \(row.doc.size)").font(.system(size: 13, weight: .semibold)).foregroundStyle(.white)
                     HStack(alignment: .top, spacing: 20) {
-                        ForEach(widgetFamilySizes, id: \.family) { family, size in
-                            WidgetFrame(doc: row.doc, size: size).shadow(color: .black.opacity(0.3), radius: 8, y: 3)
+                        ForEach(Array(widgetFamilySizes.enumerated()), id: \.offset) { i, family in
+                            WidgetFrame(doc: row.families[i].doc, rasters: row.families[i].rasters, size: family.size).shadow(color: .black.opacity(0.3), radius: 8, y: 3)
                         }
                     }
                 }
@@ -75,9 +81,10 @@ enum WidgetSnapshot {
 /// content margins and the container background, clipped to the widget shape.
 struct WidgetFrame: View {
     let doc: WidgetDocument
+    var rasters: URL? = nil
     let size: CGSize
     var body: some View {
-        InstanceWidgetContent(doc: doc)
+        InstanceWidgetContent(doc: doc, rasters: rasters)
             .padding(16)
             .frame(width: size.width, height: size.height)
             .background(doc.backgroundColor)

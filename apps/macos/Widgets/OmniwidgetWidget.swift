@@ -54,6 +54,7 @@ struct SelectInstanceIntent: WidgetConfigurationIntent {
 struct InstanceEntry: TimelineEntry {
     let date: Date
     let doc: WidgetDocument?
+    var rasters: URL? = nil
     let message: String
 }
 
@@ -69,28 +70,41 @@ struct Provider: AppIntentTimelineProvider {
     }
 
     func snapshot(for configuration: SelectInstanceIntent, in context: Context) async -> InstanceEntry {
-        let entry = entry(for: configuration)
+        let entry = entry(for: configuration, family: context.family)
         // The gallery preview: show the sample rather than an empty state.
         return entry.doc == nil && context.isPreview ? placeholder(in: context) : entry
     }
 
     func timeline(for configuration: SelectInstanceIntent, in context: Context) async -> Timeline<InstanceEntry> {
-        let entry = entry(for: configuration)
+        let entry = entry(for: configuration, family: context.family)
         let refresh = max(entry.doc?.refresh ?? Self.defaultRefresh, Self.minimumRefresh)
         return Timeline(entries: [entry], policy: .after(Date().addingTimeInterval(refresh)))
     }
 
-    private func entry(for configuration: SelectInstanceIntent) -> InstanceEntry {
+    private func entry(for configuration: SelectInstanceIntent, family: WidgetFamily) -> InstanceEntry {
         guard AppGroup.container != nil else {
             return InstanceEntry(date: .now, doc: nil, message: "No App Group container")
         }
         guard let id = configuration.instance?.id ?? GroupStore.instances().first?.id else {
             return InstanceEntry(date: .now, doc: nil, message: "Open Omniwidget and start widgetd")
         }
-        guard let doc = GroupStore.document(id) else {
+        guard let found = GroupStore.document(id, family: family.omniwidgetName) else {
             return InstanceEntry(date: .now, doc: nil, message: "Waiting for \(id)…")
         }
-        return InstanceEntry(date: .now, doc: doc, message: "")
+        return InstanceEntry(date: .now, doc: found.doc, rasters: found.rasters, message: "")
+    }
+}
+
+extension WidgetFamily {
+    /// The names `widgetSize(forFamily:)` and the snapshot sheet use.
+    var omniwidgetName: String {
+        switch self {
+        case .systemSmall: "systemSmall"
+        case .systemMedium: "systemMedium"
+        case .systemLarge: "systemLarge"
+        case .systemExtraLarge: "systemExtraLarge"
+        default: "systemMedium"
+        }
     }
 }
 
@@ -101,7 +115,7 @@ struct OmniwidgetEntryView: View {
 
     var body: some View {
         if let doc = entry.doc {
-            InstanceWidgetContent(doc: doc)
+            InstanceWidgetContent(doc: doc, rasters: entry.rasters)
                 .containerBackground(for: .widget) { doc.backgroundColor }
         } else {
             VStack(alignment: .leading, spacing: 4) {

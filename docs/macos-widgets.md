@@ -7,13 +7,13 @@ Notification Center — drawn natively by the same `OmniWidgetUI.WidgetView` as
 `owrender` and the panels.
 
 WidgetKit can't run web views or JavaScript, so this is the IR → SwiftUI path;
-widgets with `Html` nodes show the SwiftUI placeholder until the host lowers
-them to `Raster` snapshots.
+`Html` nodes are drawn from raster snapshots the app makes (a last resort; a
+placeholder until the snapshot exists).
 
 ## How it fits together
 
 ```
-widgetd ──writes──▶ <dataDir>/instances.json, instances/<id>.json
+widgetd ──writes──▶ <dataDir>/instances.json, instances/<id>.json, <id>.<size>.json
                            │  (watched by the app)
 Omniwidget.app ──mirrors──▶ ~/Library/Group Containers/<TEAMID>.dev.omniwidget/
                            │  then WidgetCenter.reloadTimelines(ofKind: "Omniwidget")
@@ -22,10 +22,12 @@ OmniwidgetWidgets.appex ◀──reads── (sandboxed: the App Group is all it
 
 - widgetd is unchanged and still writes to its data dir
   (`~/Library/Application Support/omniwidget` or `$OMNIWIDGET_DATA_DIR`).
-- The app (not sandboxed) copies `instances.json` and `instances/*.json` into the
-  App Group container whenever they change (debounced 0.3 s, only files whose
-  bytes differ, removing ones widgetd removed) and reloads the widget
-  timelines. `App/WidgetMirror.swift`.
+- The app (not sandboxed) copies `instances.json`, `instances/*.json` (every
+  size) and the raster PNGs in `instances/<id>.<size>.raster/` into the App
+  Group container whenever they change (debounced 0.3 s, only files whose
+  bytes differ, removing ones that were removed; also after each rasterizer
+  pass, since the watchers don't see the raster subdirectories) and reloads
+  the widget timelines. `App/WidgetMirror.swift`.
 - The extension (sandboxed, App Group entitlement only) declares one kind,
   **Omniwidget**, an `AppIntentConfiguration` for systemSmall, Medium, Large
   and ExtraLarge. Its configuration intent has one parameter, **Widget
@@ -40,8 +42,13 @@ OmniwidgetWidgets.appex ◀──reads── (sandboxed: the App Group is all it
   stay in WidgetKit's budget. The real updates come from the app's
   `reloadTimelines` after each widgetd write (WidgetKit may still throttle
   those).
-- An instance whose `size` doesn't match the family is drawn anyway; the
-  layout stretches or truncates (see the snapshot sheet).
+- **Per-family layouts.** The extension draws the layout widgetd built for
+  the family's size: systemSmall → `<id>.small.json`, systemMedium →
+  `<id>.medium.json`, systemLarge and systemExtraLarge → `<id>.large.json`.
+  When the source has no such size it falls back to `<id>.json` (the
+  instance's own size), which is then stretched or clipped. Raster snapshots
+  come from `<id>.<size>.raster/` for the layout drawn (`AppGroup.swift`,
+  `GroupStore.document(_:family:)`).
 - Placeholder and gallery preview: a built-in sample sun widget.
 
 Code sharing: the app target compiles `apps/companion/Sources/OmniWidgetCompanion`
@@ -127,6 +134,12 @@ open -g "$app"; pluginkit -m -v -i dev.omniwidget.app.widgets       # registered
 #   out/widgets/<id>-<family>.png and out/widgets/widgets.png (all of them on one sheet)
 ```
 
+`--widget-snapshot` rasterizes stale `Html` nodes first and draws each family
+with the layout the extension would pick. Note that it mirrors the data dir
+it's given (`OMNIWIDGET_DATA_DIR`) into the real App Group container, which
+the installed widgets read: run it again with your normal data dir, or
+launch the app, to put your own widgets back.
+
 `--snapshot <dir>` still renders the companion panels, as
 `omniwidget-companion --snapshot` does. Both honour `OMNIWIDGET_DATA_DIR`.
 
@@ -147,14 +160,11 @@ installed as a login item.
 
 ## Open problems
 
-- Families use the IR as-is: a `large` instance in a small widget is clipped
-  and a `small` one in a large widget is stretched. Per-family rendering would
-  need widgetd to build each instance in several sizes (or the extension to
-  pick among `<id>-<size>.json`).
+- systemExtraLarge has no layout of its own: it draws the large one, wider.
 - WidgetKit throttles reloads; a widgetd `refresh` of 60 s won't be honoured
   minute by minute on the desktop.
-- `Html` nodes aren't lowered to `Raster` yet, so web-only widgets show a
-  placeholder.
+- Raster snapshots exist only while the app runs (it makes them); a widget
+  whose PNGs haven't been made yet shows the placeholder for those nodes.
 - Snapshot sizes are approximate (macOS widget sizes vary by display), and the
   desktop's vibrant/accented rendering mode (when windows cover the desktop)
   isn't simulated.
