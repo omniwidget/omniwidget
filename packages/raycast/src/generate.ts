@@ -29,7 +29,13 @@ export const WIDGETS: ReadonlyArray<WidgetEntry> = [
     export: "SunWidget",
     size: "medium",
     description: "Next sunrise or sunset, today's daylight and how far through the day you are"
-  }
+  },
+  { module: "widgets/world-clocks/src/widget.ts", export: "WorldClocksWidget", description: "The time in a few cities, with day offsets and daylight" },
+  { module: "widgets/system/src/widget.ts", export: "SystemWidget", description: "CPU, memory, disk and battery of this Mac" },
+  { module: "widgets/weather/src/widget.ts", export: "WeatherWidget", description: "Current weather, today's high and low and the coming hours (Open-Meteo)" },
+  { module: "widgets/github-prs/src/widget.ts", export: "GithubPrsWidget", description: "Pull requests waiting for your review and your own open ones (gh CLI)" },
+  { module: "widgets/countdown/src/widget.ts", export: "CountdownWidget", description: "Days left until the dates that matter, with progress" },
+  { module: "widgets/habits/src/widget.ts", export: "HabitsWidget", description: "Habit streaks and today's progress from a local file" }
 ]
 
 export const REPO_ROOT = Path.resolve(import.meta.dir, "../../..")

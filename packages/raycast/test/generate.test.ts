@@ -26,12 +26,12 @@ test("writes a manifest declaring one widget per source", async () => {
   const pkg = await Bun.file(Path.join(OUT, "package.json")).json()
   expect(pkg).toMatchObject({ name: "omniwidget", icon: "icon.png", author: "someone", license: "MIT" })
   expect(pkg.dependencies["@raycast/api"]).toBe("^2.17.0")
-  expect(pkg.widgets).toEqual([{
+  expect(pkg.widgets).toContainEqual({
     name: "sunrise-sunset",
     title: "Sunrise & Sunset",
     description: "Next sunrise or sunset, today's daylight and how far through the day you are",
     interval: "1m"
-  }])
+  })
   expect(pkg.widgets).toHaveLength(WIDGETS.length)
   for (const w of pkg.widgets) {
     // Raycast maps a widget's name to src/widgets/<name>.tsx.
