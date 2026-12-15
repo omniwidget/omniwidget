@@ -43,6 +43,11 @@ export const ELEMENTS: ReadonlyArray<ElementRow> = [
   { markup: "<mark data-tone=\"warning\">Delayed</mark>", node: "Badge", notes: "" },
   { markup: "<button data-prompt=\"Show tomorrow\">Tomorrow</button>", node: "Button", notes: "needs an action (see actions); also <a href>" },
   {
+    markup: "<ul data-page=\"page\" data-page-size=\"3\"><li>One</li><li>Two</li></ul>",
+    node: "List",
+    notes: "one page of the list, switched by <ow-state> and data-set buttons: see State below"
+  },
+  {
     markup: "<svg viewBox=\"0 0 24 24\" width=\"20\" height=\"20\" aria-label=\"Sun\"><circle cx=\"12\" cy=\"12\" r=\"5\" fill=\"var(--warning)\"/></svg>",
     node: "Vector",
     notes: "icons and drawings, drawn natively everywhere: see Vector graphics below"
@@ -140,7 +145,16 @@ const elements = () =>
     "- Shapes: `<path d>` (all commands, arcs too), `<rect rx ry>`, `<circle>`, `<ellipse>`, `<line>`, `<polyline>`, `<polygon>`, `<g transform>` (translate, scale, rotate, skewX/skewY, matrix), `<text>` (one line: x, y, font-size, font-weight, text-anchor, dominant-baseline; no `<tspan>`).",
     "- Paint: fill, stroke, stroke-width, stroke-linecap, stroke-linejoin, stroke-dasharray, stroke-dashoffset, opacity, fill-opacity, stroke-opacity, fill-rule, as attributes or in `style`. `fill=\"url(#id)\"` for a `<linearGradient>` or `<radialGradient>` with `<stop>`s (in `<defs>` or anywhere).",
     "- Colours: hex, rgb(), hsl(), names, `currentColor` (the text colour), and the widget's colours `var(--fg)`, `var(--bg)`, `var(--muted)`, `var(--accent)`, `var(--success)`, `var(--warning)`, `var(--danger)` — prefer these, they follow the widget's palette.",
-    "- Not supported (the SVG stays raw HTML): `<filter>`, `<mask>`, `<clipPath>`, `<pattern>`, `<use>`/`<symbol>`, `<image>`, `<foreignObject>`, `<style>`, `<script>`, animation, markers, percentages. At most 400 shapes."
+    "- Not supported (the SVG stays raw HTML): `<filter>`, `<mask>`, `<clipPath>`, `<pattern>`, `<use>`/`<symbol>`, `<image>`, `<foreignObject>`, `<style>`, `<script>`, animation, markers, percentages. At most 400 shapes.",
+    "",
+    "### State: paging, tabs, toggles",
+    "",
+    "Declare variables with `<ow-state>` (anywhere; never drawn), change them with `data-set`, read them with `data-show-if` and `data-page`. Every surface implements this natively.",
+    "",
+    "- `<ow-state name=\"page\" value=\"0\" min=\"0\" max=\"3\">`: an integer (a variable that pages a list gets the last page as its max). `<ow-state name=\"tab\" options=\"day,week\" value=\"day\">`: a string. `<ow-state name=\"more\" value=\"false\">`: a boolean. `type=\"number|string|boolean\"` forces the type.",
+    "- `data-set=\"page+1\"` / `\"page-1\"` steps (clamped; buttons at a bound are disabled), `data-set=\"tab=week\"` sets (the current value's button is drawn selected), `data-set=\"!more\"` toggles. Works on `<button>`, `<a>`, `<li>`.",
+    "- `data-show-if=\"tab == 'week'\"` (also `\"page == 0\"`, `\"more\"`, `\"!more\"`) shows an element only while the condition holds. It is not `data-if`, which tests *data* once when the widget is built.",
+    "- `<ul data-page=\"page\" data-page-size=\"4\">` shows one page of the list (size defaults to 4)."
   ].join("\n")
 
 const layout = () =>
@@ -193,6 +207,7 @@ const actions = () =>
     "| `<a href=\"…\">` or `data-href=\"…\"` | OpenUrl |",
     "| `data-prompt=\"…\"` | Prompt — sends the text to the agent as if the user typed it |",
     "| `data-run=\"…\"` | Run — runs a command; hosts ask first, chat previews can't run it |",
+    "| `data-set=\"page+1\"` | SetState — changes widget-local state (see State) |",
     "",
     "On `<button>` and `<a>` an action makes a Button; on `<li>` it makes the list item tappable."
   ].join("\n")

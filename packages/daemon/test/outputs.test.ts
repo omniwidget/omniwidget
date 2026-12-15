@@ -15,7 +15,7 @@ afterEach(async () => {
   await rm(dir, { recursive: true, force: true })
 })
 
-/** Small is native only; medium and large add an svg (an Html node) next to the text. */
+/** Small is native only; medium and large add an svg with a filter (outside the Vector subset, so an Html node) next to the text. */
 const sized: Source.WidgetSource<{ label: string; on: boolean }, { label: string }> = {
   id: "sized",
   title: "Sized",
@@ -26,7 +26,7 @@ const sized: Source.WidgetSource<{ label: string; on: boolean }, { label: string
   view: (d, size) =>
     size === "small"
       ? `<ow-widget><p>${d.label} ${size}</p></ow-widget>`
-      : `<ow-widget><p>${d.label} ${size}</p><svg width="40" height="20"><rect width="40" height="20"/></svg></ow-widget>`
+      : `<ow-widget><p>${d.label} ${size}</p><svg width="40" height="20"><filter id="f"><feGaussianBlur stdDeviation="1"/></filter><rect width="40" height="20" filter="url(#f)"/></svg></ow-widget>`
 }
 
 const run = <A, E>(effect: Effect.Effect<A, E, Daemon | Files | DataDir | Scope.Scope>) =>
