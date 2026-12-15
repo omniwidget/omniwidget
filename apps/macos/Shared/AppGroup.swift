@@ -19,8 +19,13 @@ enum AppGroup {
         return id
     }()
 
+    /// `OMNIWIDGET_APP_GROUP_DIR` stands in for the container in tests of the
+    /// app and the agent (so they don't touch the real widgets' copy).
     static var container: URL? {
-        id.flatMap { FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: $0) }
+        if let dir = ProcessInfo.processInfo.environment["OMNIWIDGET_APP_GROUP_DIR"], !dir.isEmpty {
+            return URL(fileURLWithPath: (dir as NSString).expandingTildeInPath, isDirectory: true)
+        }
+        return id.flatMap { FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: $0) }
     }
     static var instancesFile: URL? { container?.appendingPathComponent("instances.json") }
     static var instancesDir: URL? { container?.appendingPathComponent("instances", isDirectory: true) }

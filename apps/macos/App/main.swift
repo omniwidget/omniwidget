@@ -1,6 +1,7 @@
 // Omniwidget.app: the companion app (apps/companion, compiled in unchanged
 // except for its main.swift, which this replaces) plus the WidgetKit host side.
-//   Omniwidget                            menu bar app + mirror into the App Group
+//   Omniwidget                            menu bar app; hosts the widgets (widgetd + mirror into
+//                                         the App Group) unless the background agent does (Background.swift)
 //   Omniwidget --snapshot <dir>           companion panels to PNGs (as omniwidget-companion)
 //   Omniwidget --widget-snapshot <dir>    mirror once, then every instance in every widget family to PNGs
 //   omniwidget://run?instance=…&command=…  a widget's Run button: confirm, then run (App/RunRequest.swift)
@@ -30,6 +31,6 @@ if let dir = option("--widget-snapshot") {
     runOnce { await Snapshot.run(to: dir) }
 } else {
     MainActor.assumeIsolated { AppDelegate.openURLs = RunRequest.handle }
-    DispatchQueue.main.async { MainActor.assumeIsolated { WidgetMirror.shared.start() } }
+    DispatchQueue.main.async { MainActor.assumeIsolated { Background.shared.start() } }
     CompanionApp.main()
 }

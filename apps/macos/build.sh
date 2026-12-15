@@ -1,6 +1,7 @@
 #!/bin/sh
 # Generates the Xcode project and builds Omniwidget.app (with its widget
-# extension) into apps/macos/build/. Needs Local.xcconfig (see the .example).
+# extension, background agent and compiled widgetd) into apps/macos/build/.
+# Needs Local.xcconfig (see the .example), bun, and `bun install` at the repo root.
 #   ./build.sh            Release build
 #   ./build.sh install    … and install it (replacing /Applications/Omniwidget.app if there, else ~/Applications)
 set -eu
@@ -26,5 +27,11 @@ if [ "${1:-}" = install ]; then
   "$lsregister" -u "$app" 2>/dev/null || true
   "$lsregister" -f -R -trusted "$dest"
   pluginkit -e use -i dev.omniwidget.app.widgets 2>/dev/null || true
+  # A running background agent (Settings → Background) still runs the old
+  # binaries: restart it from the new bundle. Nothing happens if it's off.
+  label=$(/usr/libexec/PlistBuddy -c 'Print :OmniwidgetAgentPlist' "$dest/Contents/Info.plist" 2>/dev/null | sed 's/\.plist$//')
+  if [ -n "$label" ] && launchctl print "gui/$(id -u)/$label" >/dev/null 2>&1; then
+    launchctl kickstart -k "gui/$(id -u)/$label" && echo "restarted the background agent ($label)"
+  fi
   echo "installed $dest"
 fi

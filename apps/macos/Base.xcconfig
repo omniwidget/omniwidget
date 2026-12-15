@@ -18,6 +18,14 @@ PROVISIONING_PROFILE_SPECIFIER =
 // extension reads from: ~/Library/Group Containers/$(OMNIWIDGET_APP_GROUP)/
 OMNIWIDGET_APP_GROUP = $(DEVELOPMENT_TEAM).dev.omniwidget
 
+// The background agent (Contents/Library/LoginItems/OmniwidgetAgent.app): its
+// bundle id, its launchd label (and plist name in Contents/Library/LaunchAgents),
+// and the Mach service it serves the widget extension on. The service name
+// starts with the App Group so the sandboxed extension may look it up.
+OMNIWIDGET_AGENT_BUNDLE_ID = $(OMNIWIDGET_BUNDLE_ID).agent
+OMNIWIDGET_AGENT_LABEL = $(OMNIWIDGET_AGENT_BUNDLE_ID)
+OMNIWIDGET_AGENT_MACH_SERVICE = $(OMNIWIDGET_APP_GROUP).agent
+
 MACOSX_DEPLOYMENT_TARGET = 14.0
 SWIFT_VERSION = 5.0
 MARKETING_VERSION = 0.1.0

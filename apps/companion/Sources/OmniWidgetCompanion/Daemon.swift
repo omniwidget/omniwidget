@@ -157,17 +157,29 @@ enum DaemonCLI {
 
     struct Result { let ok: Bool; let output: String }
 
+    /// A compiled widgetd shipped inside the app (Omniwidget.app's
+    /// Contents/Helpers/widgetd), which needs neither bun nor the repository.
+    static var embedded: URL? {
+        let url = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/widgetd")
+        return FileManager.default.isExecutableFile(atPath: url.path) ? url : nil
+    }
+
     /// Runs the CLI off the main thread with this app's data dir.
     static func run(_ args: [String]) async -> Result {
+        if let embedded { return await run(embedded, args, in: nil) }
         guard let repo, let bun else {
             return Result(ok: false, output: "Can't find \(repo == nil ? "the omniwidget repository (set OMNIWIDGET_REPO)" : "bun (set OMNIWIDGET_BUN)"). Run it yourself in the repository:\n  OMNIWIDGET_DATA_DIR=\"\(DataDir.url.path)\" \(display(args))")
         }
-        return await withCheckedContinuation { continuation in
+        return await run(bun, [repo.appendingPathComponent("packages/daemon/src/main.ts").path] + args, in: repo)
+    }
+
+    private static func run(_ executable: URL, _ arguments: [String], in directory: URL?) async -> Result {
+        await withCheckedContinuation { continuation in
             DispatchQueue.global().async {
                 let process = Process()
-                process.executableURL = bun
-                process.arguments = [repo.appendingPathComponent("packages/daemon/src/main.ts").path] + args
-                process.currentDirectoryURL = repo
+                process.executableURL = executable
+                process.arguments = arguments
+                if let directory { process.currentDirectoryURL = directory }
                 var env = ProcessInfo.processInfo.environment
                 env["OMNIWIDGET_DATA_DIR"] = DataDir.url.path
                 process.environment = env

@@ -44,5 +44,11 @@
 	<!-- Read by Shared/AppGroup.swift. -->
 	<key>OmniwidgetAppGroup</key>
 	<string>$(OMNIWIDGET_APP_GROUP)</string>
+	<!-- The background agent (App/Background.swift): its launchd job in
+	     Contents/Library/LaunchAgents, and its XPC service. -->
+	<key>OmniwidgetAgentPlist</key>
+	<string>$(OMNIWIDGET_AGENT_LABEL).plist</string>
+	<key>OmniwidgetAgentMachService</key>
+	<string>$(OMNIWIDGET_AGENT_MACH_SERVICE)</string>
 </dict>
 </plist>

@@ -20,7 +20,9 @@
 - macOS widgets: `Omniwidget.app` with a WidgetKit extension in the system
   widget gallery; buttons work in the widget (links, Claude prompts, paging,
   tabs and toggles through an App Intent, Run through a confirmation in the
-  app) and widgets can set their Smart Stack relevance
+  app) and widgets can set their Smart Stack relevance; widgetd compiled into
+  the app, and a background agent (LaunchAgent via SMAppService) that keeps
+  them updating from login and answers the widgets over XPC
 - Raycast: generated extension with every widget as a native Raycast widget
 - Adaptive Cards in and out (Windows Widgets, PWA widgets, Teams, Outlook),
   validated against the official schemas
@@ -31,6 +33,8 @@
 - A WidgetKit widget placed on a real desktop (the extension registers and its
   views render; placing one is a manual step), its state buttons and Run
   links clicked, and whether the desktop rotates by relevance
+- The background agent registered and approved in Login Items, the extension
+  reaching it over XPC, and its `reloadTimelines` reaching the widgets
 - The extension loaded in a running Raycast
 - The preview inside Claude Desktop or claude.ai (tested only with the official
   host code in a browser)

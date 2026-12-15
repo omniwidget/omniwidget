@@ -48,7 +48,7 @@ bun run daemon                   # widgetd: keeps widget instances built
 bun run mcp                      # MCP server for Claude (see docs/mcp.md to register it)
 
 (cd apps/companion && swift build -c release) && apps/companion/.build/release/omniwidget-companion
-(cd apps/macos && ./build.sh install)          # Omniwidget.app + macOS widgets (docs/macos-widgets.md)
+(cd apps/macos && ./build.sh install)          # Omniwidget.app + macOS widgets, with widgetd and a background agent inside (docs/macos-widgets.md)
 bun packages/raycast/src/generate.ts ~/omniwidget-raycast   # Raycast extension (docs/raycast.md)
 ```
 
@@ -114,7 +114,7 @@ packages/widgets         registry of the widgets that ship
 widgets/*                the widgets (sun, weather, world-clocks, countdown, system, batteries, now-playing, github-prs, habits)
 apps/swift-render        SwiftUI renderer (OmniWidgetUI) + owrender CLI
 apps/companion           floating-panel companion app
-apps/macos               Omniwidget.app + WidgetKit extension (XcodeGen)
+apps/macos               Omniwidget.app + WidgetKit extension + background agent + embedded widgetd (XcodeGen)
 apps/ios                 iPhone app + Home/Lock Screen widgets (XcodeGen)
 scripts/                 render.ts (gallery), site.ts (this documentation site)
 docs/                    the documentation (the site is generated from it)

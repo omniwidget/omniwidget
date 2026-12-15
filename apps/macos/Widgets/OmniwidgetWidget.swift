@@ -60,6 +60,8 @@ struct InstanceEntry: TimelineEntry {
     var instance: String? = nil
     var family: String = "systemMedium"
     var state: StateValues = [:]
+    /// Came from the background agent over XPC (LiveData.swift).
+    var live = false
 
     /// The IR's `relevance` (0–1) for Smart Stacks; none when the widget has no opinion.
     var relevance: TimelineEntryRelevance? {
@@ -69,8 +71,9 @@ struct InstanceEntry: TimelineEntry {
 
 struct Provider: AppIntentTimelineProvider {
     /// WidgetKit's budget allows a few dozen reloads a day; widgetd's own
-    /// refresh can be much faster. The app also reloads timelines whenever
-    /// widgetd rewrites a file, so this is only the fallback.
+    /// refresh can be much faster. The host (agent or app) also reloads
+    /// timelines whenever widgetd rewrites a file, so this is only the
+    /// fallback when the agent didn't answer (with it: `.never`).
     static let minimumRefresh: TimeInterval = 15 * 60
     static let defaultRefresh: TimeInterval = 30 * 60
 
@@ -79,30 +82,39 @@ struct Provider: AppIntentTimelineProvider {
     }
 
     func snapshot(for configuration: SelectInstanceIntent, in context: Context) async -> InstanceEntry {
-        let entry = entry(for: configuration, family: context.family)
+        let entry = await entry(for: configuration, family: context.family)
         // The gallery preview: show the sample rather than an empty state.
         return entry.doc == nil && context.isPreview ? placeholder(in: context) : entry
     }
 
     func timeline(for configuration: SelectInstanceIntent, in context: Context) async -> Timeline<InstanceEntry> {
-        let entry = entry(for: configuration, family: context.family)
+        let entry = await entry(for: configuration, family: context.family)
+        // The agent is up: it reloads the timelines whenever widgetd writes.
+        if entry.live { return Timeline(entries: [entry], policy: .never) }
         let refresh = max(entry.doc?.refresh ?? Self.defaultRefresh, Self.minimumRefresh)
         return Timeline(entries: [entry], policy: .after(Date().addingTimeInterval(refresh)))
     }
 
-    private func entry(for configuration: SelectInstanceIntent, family: WidgetFamily) -> InstanceEntry {
+    private func entry(for configuration: SelectInstanceIntent, family: WidgetFamily) async -> InstanceEntry {
         guard AppGroup.container != nil else {
             return InstanceEntry(date: .now, doc: nil, message: "No App Group container")
         }
         guard let id = configuration.instance?.id ?? GroupStore.instances().first?.id else {
             return InstanceEntry(date: .now, doc: nil, message: "Open Omniwidget and start widgetd")
         }
-        guard let found = GroupStore.document(id, family: family.omniwidgetName) else {
+        let familyName = family.omniwidgetName
+        // Both paths carry the instance, family and stored state, or the
+        // state buttons (Intents.swift) would have nothing to act on.
+        let state = WidgetStateStore.load(instance: id, family: familyName)
+        if let live = await LiveData.document(id, family: familyName) {
+            return InstanceEntry(date: .now, doc: live.doc, rasters: live.rasters, message: "", instance: id,
+                                 family: familyName, state: state, live: true)
+        }
+        guard let found = GroupStore.document(id, family: familyName) else {
             return InstanceEntry(date: .now, doc: nil, message: "Waiting for \(id)…")
         }
-        let familyName = family.omniwidgetName
         return InstanceEntry(date: .now, doc: found.doc, rasters: found.rasters, message: "", instance: id, family: familyName,
-                             state: WidgetStateStore.load(instance: id, family: familyName))
+                             state: state)
     }
 }
 
