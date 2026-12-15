@@ -30,7 +30,8 @@ import render from "dom-serializer"
 import { type ChildNode, type Element, isTag, isText } from "domhandler"
 import { parseDocument } from "htmlparser2"
 import { AdapterError, type InputAdapter } from "./Adapters.ts"
-import { type Action, type Node, Tone, Widget } from "./Ir.ts"
+import { pageCount } from "./State.ts"
+import { type Action, type Condition, type Node, type Paging, MAX_STATE_VALUES, type StateVar, Tone, Widget } from "./Ir.ts"
 
 const STACKS = new Set(["div", "section", "header", "footer", "main", "article", "aside", "nav", "body", "ow-widget"])
 const decodeTone = Schema.decodeUnknownOption(Tone)
@@ -65,15 +66,65 @@ const fraction = (value: string | undefined, min = 0, max = 1) => {
   if (!Number.isFinite(v) || max <= min) return 0
   return Math.min(1, Math.max(0, (v - min) / (max - min)))
 }
+const NAME = /^[A-Za-z_][A-Za-z0-9_]{0,39}$/
+/** A literal in `data-set` / `data-show-if`: 'quoted' or "quoted" string, number, true/false, or a bare word. */
+const literal = (raw: string): string | number | boolean => {
+  const t = raw.trim()
+  const quoted = /^(['"])(.*)\1$/.exec(t)
+  if (quoted) return quoted[2]!
+  if (t === "true" || t === "false") return t === "true"
+  const n = Number(t)
+  return t !== "" && Number.isFinite(n) ? n : t
+}
+
+/**
+ * `data-set`: `page+1` / `page-1` (inc / dec), `!open` (toggle), `tab=week`
+ * or `tab='week'` (set).
+ */
+export const parseSet = (raw: string): Extract<Action, { _tag: "SetState" }> | undefined => {
+  const t = raw.trim()
+  const toggle = /^!\s*([A-Za-z_]\w*)$/.exec(t)
+  if (toggle && NAME.test(toggle[1]!)) return { _tag: "SetState", name: toggle[1]!, op: "toggle" }
+  const step = /^([A-Za-z_]\w*)\s*(\+\+|--|\+\s*1|-\s*1)$/.exec(t)
+  if (step && NAME.test(step[1]!)) return { _tag: "SetState", name: step[1]!, op: step[2]!.startsWith("+") ? "inc" : "dec" }
+  const set = /^([A-Za-z_]\w*)\s*=\s*(.+)$/.exec(t)
+  if (set && NAME.test(set[1]!)) return { _tag: "SetState", name: set[1]!, op: "set", value: literal(set[2]!) }
+  return undefined
+}
+
+/** `data-show-if`: `tab == 'week'`, `page == 2`, `open` (== true), `!open` (== false). */
+export const parseCondition = (raw: string): Condition | undefined => {
+  const t = raw.trim()
+  const eq = /^([A-Za-z_]\w*)\s*={2,3}\s*(.+)$/.exec(t)
+  if (eq && NAME.test(eq[1]!)) return { name: eq[1]!, equals: literal(eq[2]!) }
+  const bare = /^(!?)\s*([A-Za-z_]\w*)$/.exec(t)
+  if (bare && NAME.test(bare[2]!)) return { name: bare[2]!, equals: bare[1] !== "!" }
+  return undefined
+}
+
 const action = (el: Element): Action | undefined => {
   const a = el.attribs
+  if (a["data-set"]) {
+    const set = parseSet(a["data-set"])
+    if (set) return set
+  }
   if (a["data-prompt"]) return { _tag: "Prompt", text: a["data-prompt"] }
   if (a["data-run"]) return { _tag: "Run", command: a["data-run"] }
   const url = a["data-href"] ?? a.href
   return url ? { _tag: "OpenUrl", url } : undefined
 }
 
+/** An element's nodes; `data-show-if` wraps them in a conditional stack. */
 const toNodes = (node: ChildNode): ReadonlyArray<Node> => {
+  const nodes = nodesOf(node)
+  const cond = isTag(node) && node.attribs["data-show-if"] !== undefined ? parseCondition(node.attribs["data-show-if"]) : undefined
+  if (cond === undefined) return nodes
+  const only = nodes[0]
+  if (nodes.length === 1 && only?._tag === "Stack" && only.when === undefined) return [{ ...only, when: cond }]
+  return [{ _tag: "Stack", direction: "vertical", when: cond, children: nodes }]
+}
+
+const nodesOf = (node: ChildNode): ReadonlyArray<Node> => {
   if (isText(node)) {
     const t = clean(node.data)
     return t ? [{ _tag: "Text", text: t }] : []
@@ -93,7 +144,8 @@ const toNodes = (node: ChildNode): ReadonlyArray<Node> => {
 
   switch (name) {
     case "ow-data":
-      // Data specs for declarative widgets (Declarative.ts); never drawn.
+    case "ow-state":
+      // Data specs for declarative widgets (Declarative.ts) and state declarations; never drawn.
       return []
     case "h1":
     case "h2":
@@ -157,9 +209,15 @@ const toNodes = (node: ChildNode): ReadonlyArray<Node> => {
       return out
     }
     case "ul":
-    case "ol":
+    case "ol": {
+      const pageName = el.attribs["data-page"]
+      const pageSize = Number(el.attribs["data-page-size"])
+      const page: Paging | undefined = pageName !== undefined && NAME.test(pageName.trim())
+        ? { name: pageName.trim(), size: Number.isInteger(pageSize) && pageSize >= 1 ? pageSize : 4 }
+        : undefined
       return [{
         _tag: "List",
+        ...(page ? { page } : {}),
         items: el.children.filter(isTag).filter((li) => li.name === "li").map((li) => {
           const sub = li.children.find((c): c is Element => isTag(c) && c.name === "small")
           const title = clean(li.children.filter((c) => c !== sub).map(text).join(""))
@@ -173,6 +231,7 @@ const toNodes = (node: ChildNode): ReadonlyArray<Node> => {
           }
         })
       }]
+    }
     case "button":
     case "a": {
       const act = action(el)
@@ -197,10 +256,10 @@ const toNodes = (node: ChildNode): ReadonlyArray<Node> => {
 const withKey = <K extends string, V>(key: K, value: V | undefined) =>
   (value === undefined ? {} : { [key]: value }) as { [P in K]?: V }
 
-/** Collapses a single-child stack so `<div><p>hi</p></div>` stays a Text. */
+/** Collapses a single-child stack so `<div><p>hi</p></div>` stays a Text (unless the stack is conditional). */
 const simplify = (node: Node): Node =>
   node._tag === "Stack"
-    ? node.children.length === 1 && node.children[0] !== undefined
+    ? node.children.length === 1 && node.children[0] !== undefined && node.when === undefined
       ? simplify(node.children[0])
       : { ...node, children: node.children.map(simplify) }
     : node
@@ -209,6 +268,7 @@ export const parse = (html: string, fallbackId = "widget"): Widget => {
   const doc = parseDocument(html, { decodeEntities: true, lowerCaseTags: true, recognizeSelfClosing: true })
   const root = doc.children.find((c): c is Element => isTag(c) && c.name === "ow-widget")
   const nodes = (root ? root.children : doc.children).flatMap(toNodes)
+  const state = stateOf(doc.children, nodes)
   const a = root?.attribs ?? {}
   const size = a.size === "small" || a.size === "large" || a.size === "wide" ? a.size : "medium"
   const refresh = Number(a.refresh)
@@ -220,8 +280,60 @@ export const parse = (html: string, fallbackId = "widget"): Widget => {
     ...(a.background || a.foreground
       ? { appearance: { ...withKey("background", a.background || undefined), ...withKey("foreground", a.foreground || undefined) } }
       : {}),
+    ...(state.length ? { state } : {}),
     root: simplify({ _tag: "Stack", direction: "vertical", children: nodes })
   })
+}
+
+const findAll = (nodes: ReadonlyArray<ChildNode>, name: string): Array<Element> =>
+  nodes.flatMap((n) => (isTag(n) ? [...(n.name === name ? [n] : []), ...findAll(n.children, name)] : []))
+
+const pagedLists = (n: Node): ReadonlyArray<{ readonly count: number; readonly page: Paging }> =>
+  n._tag === "List" && n.page
+    ? [{ count: n.items.length, page: n.page }]
+    : n._tag === "Stack"
+    ? n.children.flatMap(pagedLists)
+    : n._tag === "Raster"
+    ? pagedLists(n.of)
+    : []
+
+/**
+ * `<ow-state>` declarations, anywhere in the document. The type comes from
+ * `type`, or else `options` (string), a `true`/`false` value (boolean), or a
+ * number. A number variable without `max` that pages a list gets the list's
+ * last page as its max; without either, it's fixed at its value. Invalid or
+ * duplicate declarations are skipped.
+ */
+const stateOf = (doc: ReadonlyArray<ChildNode>, nodes: ReadonlyArray<Node>): Array<StateVar> => {
+  const out: Array<StateVar> = []
+  const lists = nodes.flatMap(pagedLists)
+  for (const el of findAll(doc, "ow-state")) {
+    const a = el.attribs
+    const name = (a.name ?? "").trim()
+    if (!NAME.test(name) || out.some((v) => v.name === name)) continue
+    const options = a.options?.split(",").map((o) => o.trim()).filter(Boolean)
+    const raw = (a.value ?? a.default ?? "").trim()
+    const type = a.type ?? (options?.length ? "string" : raw === "true" || raw === "false" ? "boolean" : "number")
+    if (type === "string" && options?.length) {
+      const unique = [...new Set(options)].slice(0, MAX_STATE_VALUES)
+      const value = String(literal(raw))
+      out.push({ name, type: "string", options: unique, default: unique.includes(value) ? value : unique[0]! })
+    } else if (type === "boolean") {
+      out.push({ name, type: "boolean", default: raw === "true" })
+    } else if (type === "number") {
+      const int = (v: string | undefined) => {
+        const n = Number(v)
+        return v !== undefined && v.trim() !== "" && Number.isFinite(n) ? Math.round(n) : undefined
+      }
+      const min = int(a.min) ?? 0
+      const paged = lists.filter((l) => l.page.name === name)
+      const derived = paged.length ? min + Math.max(...paged.map((l) => pageCount(l.count, l.page.size))) - 1 : undefined
+      const value = int(raw) ?? min
+      const max = Math.min(min + MAX_STATE_VALUES - 1, Math.max(min, int(a.max) ?? derived ?? value))
+      out.push({ name, type: "number", min, max, default: Math.min(max, Math.max(min, value)) })
+    }
+  }
+  return out
 }
 
 export const HtmlDialectInput: InputAdapter = {

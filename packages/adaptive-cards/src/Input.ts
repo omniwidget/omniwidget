@@ -99,9 +99,16 @@ const withTone = (tone: Ir.Tone | undefined) => (tone === undefined ? {} : { ton
 // ---------------------------------------------------------------------------
 // Actions
 
+/** An Action.ToggleVisibility that only switches `ow-state-*` elements. */
+const isStateToggle = (raw: unknown): boolean =>
+  Predicate.isObject(raw) && raw.type === "Action.ToggleVisibility" && Array.isArray(raw.targetElements) && raw.targetElements.length > 0 &&
+  raw.targetElements.every((t) => Predicate.isObject(t) && Predicate.isString(t.elementId) && t.elementId.startsWith("ow-state-"))
+
 const toAction = (ctx: Ctx, raw: unknown): { readonly label: string; readonly action: Ir.Action } | undefined => {
   const a = asAction(raw)
   if (Option.isNone(a)) {
+    // Our own state switches (Output's `state: "toggle"`): the card shows one state, and that is what we read.
+    if (isStateToggle(raw)) return undefined
     const type = Predicate.isObject(raw) && "type" in raw ? String(raw.type) : "action"
     warn(ctx, `Dropped unsupported ${type}`)
     return undefined
@@ -355,7 +362,14 @@ const chart = (ctx: Ctx, kind: "line" | "bar", items: ReadonlyArray<unknown>): N
 }
 
 const list = (ctx: Ctx, items: ReadonlyArray<unknown>): Node | undefined => {
-  const rows = items.flatMap((raw) => {
+  // Rows, or (a paged list) visible Containers of rows.
+  const flat = (all: ReadonlyArray<unknown>): ReadonlyArray<unknown> =>
+    all.flatMap((raw) =>
+      Predicate.isObject(raw) && raw.type === "Container" && Array.isArray(raw.items)
+        ? (raw.isVisible === false ? [] : flat(raw.items))
+        : [raw]
+    )
+  const rows = flat(items).flatMap((raw) => {
     const set = asColumnSet(raw)
     if (Option.isNone(set)) return []
     const columns = columnsOf(ctx, set.value.columns)

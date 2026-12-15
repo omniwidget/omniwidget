@@ -147,8 +147,12 @@ export const view = (d: SunData, size: Ir.Size): string => {
           <div data-gap="4" data-align="end"><strong>${place}</strong><p data-tone="muted">${hm(d.daylightMs)} daylight</p><p data-tone="muted">${signedSeconds(d.daylightDeltaMs)} vs yesterday</p></div>
         </div>
         ${dayBar(d, true)}
-        <h3>Next 2 weeks</h3>
-        <ul>${d.days.slice(0, 4).map((day, i) =>
+        <ow-state name="page" value="0"></ow-state>
+        <div data-direction="horizontal" data-justify="between">
+          <h3>Next 2 weeks</h3>
+          <div data-direction="horizontal" data-gap="4"><button data-set="page-1" aria-label="Earlier">‹</button><button data-set="page+1" aria-label="Later">›</button></div>
+        </div>
+        <ul data-page="page" data-page-size="4">${d.days.map((day, i) =>
           `<li data-accessory="${hm(day.sunset - day.sunrise)}">${dayLabel(day.at, i, d.timeZone)}<small>${clock(day.sunrise, d.timeZone)} – ${clock(day.sunset, d.timeZone)}</small></li>`
         ).join("")}</ul>
       </div></ow-widget>`

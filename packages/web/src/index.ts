@@ -3,7 +3,7 @@
  * (MCP Apps), the companion app's web tiles, and docs.
  */
 import { Effect } from "effect"
-import { Adapters, type Ir } from "@omniwidget/core"
+import { Adapters, type Ir, State } from "@omniwidget/core"
 
 /** Point sizes for each widget size, matching macOS widget proportions. */
 export const SIZES: Record<Ir.Size, { readonly width: number; readonly height: number }> = {
@@ -17,14 +17,67 @@ const esc = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;")
 const pct = (f: number) => `${(f * 100).toFixed(2)}%`
 
-const actionAttrs = (a: Ir.Action) =>
+const actionAttrs = (a: Exclude<Ir.Action, Ir.SetState>) =>
   a._tag === "OpenUrl"
     ? `data-ow-open="${esc(a.url)}"`
     : a._tag === "Prompt"
     ? `data-ow-prompt="${esc(a.text)}"`
     : `data-ow-run="${esc(a.command)}"`
 
-const node = (n: Ir.Node): string => {
+/**
+ * Widget-local state without scripts. Every state variable becomes a group of
+ * hidden radio inputs, one per value, at the top of the widget. Conditional
+ * content carries `data-ow-if="<radio id>"` and a per-widget stylesheet hides
+ * it while that radio isn't checked; `SetState` buttons are `<label for>` the
+ * radio of the value they set. `inc`/`dec`/`toggle` depend on the current
+ * value, so they're drawn once per value, each shown only in its own state.
+ * Works anywhere HTML and CSS do (static pages, sandboxed iframes), with no
+ * JavaScript and no network.
+ */
+interface StateCtx {
+  readonly uid: string
+  readonly vars: ReadonlyArray<Ir.StateVar>
+  /** Radio ids used for conditions, collected for the stylesheet. */
+  readonly used: Set<string>
+}
+
+const radioId = (s: StateCtx, name: string, value: State.Value): string | undefined => {
+  const v = s.vars.find((x) => x.name === name)
+  const i = v ? State.domain(v).indexOf(value) : -1
+  return v && i >= 0 ? `${s.uid}-${v.name}-${i}` : undefined
+}
+
+/** Wraps markup so it shows only while `name == value`; `undefined` if that can never hold. */
+const onlyIf = (s: StateCtx, name: string, value: State.Value, html: (attr: string) => string): string | undefined => {
+  const id = radioId(s, name, value)
+  if (id === undefined) return undefined
+  s.used.add(id)
+  return html(` data-ow-if="${id}"`)
+}
+
+/**
+ * A control for a SetState action. `draw(tag, attrs)` draws it as element
+ * `tag` ("label" when live, "span" when it would change nothing).
+ */
+const setControl = (s: StateCtx | undefined, a: Ir.SetState, draw: (tag: "label" | "span", attrs: string) => string): string => {
+  const v = s?.vars.find((x) => x.name === a.name)
+  if (s === undefined || v === undefined) return draw("span", ` aria-disabled="true" data-ow-disabled`)
+  if (a.op === "set") {
+    const target = radioId(s, a.name, a.value ?? "")
+    if (target === undefined) return draw("span", ` aria-disabled="true" data-ow-disabled`)
+    s.used.add(target)
+    return draw("label", ` for="${target}" data-ow-set`)
+  }
+  return State.domain(v).map((value) => {
+    const to = State.next(s.vars, value, a)
+    const target = to === undefined || to === value ? undefined : radioId(s, a.name, to)
+    return onlyIf(s, a.name, value, (cond) =>
+      target === undefined ? draw("span", `${cond} aria-disabled="true" data-ow-disabled`) : draw("label", `${cond} for="${target}"`)
+    ) ?? ""
+  }).join("")
+}
+
+const node = (n: Ir.Node, s?: StateCtx): string => {
   switch (n._tag) {
     case "Stack": {
       const cls = [
@@ -34,7 +87,9 @@ const node = (n: Ir.Node): string => {
         n.justify ? `ow-justify-${n.justify}` : ""
       ].filter(Boolean).join(" ")
       const gap = n.gap !== undefined ? ` style="gap:${n.gap}px"` : ""
-      return `<div class="${cls}"${gap}>${n.children.map(node).join("")}</div>`
+      const html = (cond: string) => `<div class="${cls}"${gap}${cond}>${n.children.map((c) => node(c, s)).join("")}</div>`
+      if (n.when === undefined) return html("")
+      return s === undefined ? "" : onlyIf(s, n.when.name, n.when.equals, html) ?? ""
     }
     case "Text":
       return `<div class="ow-text ow-${n.style ?? "body"} ow-tone-${n.tone ?? "default"}">${esc(n.text)}</div>`
@@ -56,16 +111,32 @@ const node = (n: Ir.Node): string => {
         : n.points.map((p, i) => p === null ? "" : `<rect x="${i * (100 / n.points.length) + 1}" width="${100 / n.points.length - 2}" y="${y(p)}" height="${30 - y(p)}" fill="currentColor"/>`).join("")
       return `<figure class="ow-chart">${n.label ? `<figcaption class="ow-caption ow-tone-muted">${esc(n.label)}</figcaption>` : ""}<svg viewBox="0 0 100 30" preserveAspectRatio="none">${body}</svg></figure>`
     }
-    case "List":
-      return `<div class="ow-list">${n.items.map((i) =>
-        `<div class="ow-item"${i.action ? ` ${actionAttrs(i.action)}` : ""}><div class="ow-item-title">${esc(i.title)}</div><div class="ow-item-sub">${esc(i.subtitle ?? "")}</div><div class="ow-item-acc">${esc(i.accessory ?? "")}</div></div>`
-      ).join("")}</div>`
+    case "List": {
+      const cells = (i: typeof Ir.ListItem.Type) =>
+        `<div class="ow-item-title">${esc(i.title)}</div><div class="ow-item-sub">${esc(i.subtitle ?? "")}</div><div class="ow-item-acc">${esc(i.accessory ?? "")}</div>`
+      const item = (i: typeof n.items[number], cond: string) =>
+        i.action?._tag === "SetState"
+          ? setControl(s, i.action, (tag, attrs) => `<${tag} class="ow-item"${cond}${attrs}>${cells(i)}</${tag}>`)
+          : `<div class="ow-item"${cond}${i.action ? ` ${actionAttrs(i.action)}` : ""}>${cells(i)}</div>`
+      const page = n.page
+      const pageVar = page && s?.vars.find((v) => v.name === page.name && v.type === "number")
+      return `<div class="ow-list">${n.items.map((i, k) => {
+        if (page === undefined) return item(i, "")
+        // Paged: each item shows only on its own page.
+        if (s === undefined || pageVar === undefined) return k < page.size ? item(i, "") : ""
+        return onlyIf(s, page.name, Math.floor(k / page.size), (cond) => item(i, cond)) ?? ""
+      }).join("")}</div>`
+    }
     case "Image":
       return `<img class="ow-image" src="${esc(n.src)}" alt="${esc(n.alt ?? "")}">`
     case "Badge":
       return `<span class="ow-badge ow-tone-${n.tone ?? "accent"}">${esc(n.label)}</span>`
-    case "Button":
-      return `<button class="ow-button" ${actionAttrs(n.action)}>${esc(n.label)}</button>`
+    case "Button": {
+      const a = n.action
+      return a._tag === "SetState"
+        ? setControl(s, a, (tag, attrs) => `<${tag} class="ow-button"${attrs}>${esc(n.label)}</${tag}>`)
+        : `<button class="ow-button" ${actionAttrs(a)}>${esc(n.label)}</button>`
+    }
     case "Range":
       return `<div class="ow-range"><div class="ow-range-bar">${n.marker !== undefined ? `<div class="ow-range-marker" style="left:${pct(n.marker)}"></div>` : ""}<div class="ow-range-track">${n.spans.map((s) =>
         `<div class="ow-range-span ow-${s.emphasis}" style="left:${pct(s.from)};width:${pct(Math.max(0, s.to - s.from))}"></div>`
@@ -73,7 +144,7 @@ const node = (n: Ir.Node): string => {
     case "Html":
       return `<div class="ow-html">${n.html}</div>`
     case "Raster":
-      return node(n.of)
+      return node(n.of, s)
   }
 }
 
@@ -125,19 +196,51 @@ export const CSS = `
 .ow-fill{height:100%;background:currentColor}
 .ow-chart{margin:0}.ow-chart svg{width:100%;height:40px;display:block}
 .ow-badge{display:inline-block;white-space:nowrap;padding:1px 7px;border-radius:999px;font-size:12px;font-weight:600;background:color-mix(in srgb,currentColor 14%,transparent)}
+label.ow-button,span.ow-button{display:inline-block;user-select:none;-webkit-user-select:none}
+label.ow-item{cursor:pointer}
+.ow-button[data-ow-disabled]{opacity:.35;cursor:default}
+.ow-state{display:none}
 .ow-button{white-space:nowrap;font:inherit;font-weight:600;border:0;border-radius:999px;padding:5px 12px;background:color-mix(in srgb,var(--fg) 12%,transparent);color:var(--fg);cursor:pointer}
 .ow-image{max-width:100%;border-radius:10px}
 .ow-stat{display:flex;flex-direction:column}
 `
 
-/** One widget as an HTML fragment (needs `CSS` on the page). */
-export const render = (w: Ir.Widget): string => {
+let seq = 0
+
+export interface RenderOptions {
+  /** Initial state values (default: the widget's defaults). */
+  readonly state?: State.Values
+  /** Prefix for the radio ids of this widget's state; default a fresh `ow-s<n>`. Must be unique on the page. */
+  readonly uid?: string
+}
+
+/** The hidden radios and the stylesheet that drive a widget's state. */
+const stateMarkup = (s: StateCtx, values: State.Values): string => {
+  const radios = s.vars.map((v) =>
+    State.domain(v).map((value, i) =>
+      `<input type="radio" class="ow-state" hidden name="${s.uid}-${v.name}" id="${s.uid}-${v.name}-${i}"${values[v.name] === value ? " checked" : ""}>`
+    ).join("")
+  ).join("")
+  const rules = [...s.used].map((id) =>
+    `#${id}:not(:checked)~[data-ow-if~="${id}"],#${id}:not(:checked)~* [data-ow-if~="${id}"]{display:none!important}` +
+    `#${id}:checked~* label[data-ow-set][for="${id}"]{background:var(--fg);color:var(--bg);cursor:default}`
+  ).join("")
+  return `${radios}<style>${rules}</style>`
+}
+
+/** One widget as an HTML fragment (needs `CSS` on the page). State works without scripts. */
+export const render = (w: Ir.Widget, options: RenderOptions = {}): string => {
   const { width, height } = SIZES[w.size]
   const vars = [
     w.appearance?.background ? `--bg:${w.appearance.background}` : "",
     w.appearance?.foreground ? `--fg:${w.appearance.foreground}` : ""
   ].filter(Boolean).join(";")
-  return `<div class="ow-widget ow-size-${w.size}" style="width:${width}px;height:${height}px;${vars}" aria-label="${esc(w.title)}">${node(w.root)}</div>`
+  const s: StateCtx | undefined = w.state?.length
+    ? { uid: options.uid ?? `ow-s${++seq}`, vars: w.state, used: new Set() }
+    : undefined
+  const body = node(w.root, s)
+  const state = s ? stateMarkup(s, State.normalize(w.state, options.state)) : ""
+  return `<div class="ow-widget ow-size-${w.size}" style="width:${width}px;height:${height}px;${vars}" aria-label="${esc(w.title)}">${state}${body}</div>`
 }
 
 export const WebOutput: Adapters.OutputAdapter<string> = {

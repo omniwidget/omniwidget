@@ -14,12 +14,75 @@ import { Schema } from "effect"
 export const Tone = Schema.Literals(["default", "muted", "accent", "success", "warning", "danger"])
 export type Tone = typeof Tone.Type
 
+// ---------------------------------------------------------------------------
+// Widget-local state (see docs/ir.md, "State"). Every variable has a small,
+// finite domain, so every surface can implement it: re-render with new values
+// (SwiftUI, Raycast, WidgetKit via App Intents) or pre-render each value and
+// switch between them (web radio inputs, Adaptive Cards ToggleVisibility).
+
+/** A state variable name: letters, digits, `_`; not starting with a digit. */
+export const StateName = Schema.String.check(Schema.isPattern(/^[A-Za-z_][A-Za-z0-9_]{0,39}$/))
+export const StateValue = Schema.Union([Schema.String, Schema.Finite, Schema.Boolean])
+export type StateValue = typeof StateValue.Type
+
+/** Most values a number variable may take (`max - min + 1`), and most options of a string variable. */
+export const MAX_STATE_VALUES = 64
+
+export const NumberState = Schema.Struct({
+  name: StateName,
+  type: Schema.Literal("number"),
+  /** Integers; inclusive bounds. */
+  default: Schema.Int,
+  min: Schema.Int,
+  max: Schema.Int
+}).check(Schema.makeFilter((s) =>
+  s.min > s.max
+    ? `min ${s.min} is above max ${s.max}`
+    : s.max - s.min + 1 > MAX_STATE_VALUES
+    ? `at most ${MAX_STATE_VALUES} values`
+    : s.default < s.min || s.default > s.max
+    ? `default ${s.default} is outside ${s.min}…${s.max}`
+    : undefined
+))
+export const StringState = Schema.Struct({
+  name: StateName,
+  type: Schema.Literal("string"),
+  default: Schema.String,
+  options: Schema.Array(Schema.String).check(Schema.isMinLength(1), Schema.isMaxLength(MAX_STATE_VALUES), Schema.isUnique())
+}).check(Schema.makeFilter((s) => (s.options.includes(s.default) ? undefined : `default "${s.default}" is not an option`)))
+export const BooleanState = Schema.Struct({
+  name: StateName,
+  type: Schema.Literal("boolean"),
+  default: Schema.Boolean
+})
+export const StateVar = Schema.Union([NumberState, StringState, BooleanState])
+export type StateVar = typeof StateVar.Type
+
 export const Action = Schema.Union([
   Schema.TaggedStruct("OpenUrl", { url: Schema.String }),
   /** Sends text to the agent as if the user typed it (Claude's sendPrompt). */
   Schema.TaggedStruct("Prompt", { text: Schema.String }),
-  Schema.TaggedStruct("Run", { command: Schema.String })
+  Schema.TaggedStruct("Run", { command: Schema.String }),
+  /**
+   * Changes a widget state variable: `set` to `value`, `inc`/`dec` by one
+   * (clamped to the bounds), `toggle` a boolean. Local to the widget: no
+   * network, no agent.
+   */
+  Schema.TaggedStruct("SetState", {
+    name: StateName,
+    op: Schema.Literals(["set", "inc", "dec", "toggle"]),
+    value: Schema.optionalKey(StateValue)
+  })
 ])
+export type SetState = Extract<typeof Action.Type, { _tag: "SetState" }>
+
+/** Shown only while state variable `name` equals `equals`. */
+export const Condition = Schema.Struct({ name: StateName, equals: StateValue })
+export type Condition = typeof Condition.Type
+
+/** Shows items `[value × size, (value + 1) × size)` where `value` is number variable `name`. */
+export const Paging = Schema.Struct({ name: StateName, size: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)) })
+export type Paging = typeof Paging.Type
 export type Action = typeof Action.Type
 
 export const Text = Schema.TaggedStruct("Text", {
@@ -56,7 +119,10 @@ export const ListItem = Schema.Struct({
   icon: Schema.optionalKey(Schema.String),
   action: Schema.optionalKey(Action)
 })
-export const List = Schema.TaggedStruct("List", { items: Schema.Array(ListItem) })
+export const List = Schema.TaggedStruct("List", {
+  items: Schema.Array(ListItem),
+  page: Schema.optionalKey(Paging)
+})
 
 export const Image = Schema.TaggedStruct("Image", {
   src: Schema.String,
@@ -99,6 +165,8 @@ export interface Stack {
   readonly align?: "start" | "center" | "end" | "baseline"
   /** "between" spreads children across the main axis. */
   readonly justify?: "start" | "between" | "end"
+  /** Drawn only while the condition holds (widget-local state). */
+  readonly when?: Condition
   readonly children: ReadonlyArray<Node>
 }
 export interface Raster {
@@ -126,6 +194,7 @@ export const Node: Schema.Codec<Node> = Schema.Union([
     gap: Schema.optionalKey(Schema.Finite),
     align: Schema.optionalKey(Schema.Literals(["start", "center", "end", "baseline"])),
     justify: Schema.optionalKey(Schema.Literals(["start", "between", "end"])),
+    when: Schema.optionalKey(Condition),
     children: Schema.Array(Schema.suspend((): Schema.Codec<Node> => Node))
   }),
   Schema.TaggedStruct("Raster", { of: Schema.suspend((): Schema.Codec<Node> => Node) }),
@@ -157,6 +226,10 @@ export class Widget extends Schema.Class<Widget>("@omniwidget/core/Widget")({
   })),
   /** Seconds between data refreshes; absent means static. */
   refresh: Schema.optionalKey(Schema.Finite.check(Schema.isGreaterThan(0))),
+  /** Widget-local state variables, with unique names. */
+  state: Schema.optionalKey(Schema.Array(StateVar).check(Schema.makeFilter((vars) =>
+    new Set(vars.map((v) => v.name)).size === vars.length ? undefined : "state variable names must be unique"
+  ))),
   root: Node
 }) {}
 

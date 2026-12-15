@@ -42,6 +42,7 @@
     "@omniwidget/widget-weather": "workspace:*",
     "@omniwidget/widget-world-clocks": "workspace:*",
     "@omniwidget/widgets": "workspace:*",
-    "@omniwidget/adaptive-cards": "workspace:*"
+    "@omniwidget/adaptive-cards": "workspace:*",
+    "@omniwidget/a2ui": "workspace:*"
   }
 }

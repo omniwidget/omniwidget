@@ -5,6 +5,7 @@
     "": {
       "name": "omniwidget",
       "dependencies": {
+        "@omniwidget/a2ui": "workspace:*",
         "@omniwidget/adaptive-cards": "workspace:*",
         "@omniwidget/core": "workspace:*",
         "@omniwidget/daemon": "workspace:*",
@@ -33,6 +34,12 @@
         "marked": "^18.4.2",
         "typescript": "^7.0.2",
         "zod": "^4.6.7",
+      },
+    },
+    "packages/a2ui": {
+      "name": "@omniwidget/a2ui",
+      "dependencies": {
+        "@omniwidget/core": "workspace:*",
       },
     },
     "packages/adaptive-cards": {
@@ -262,6 +269,8 @@
     "@oclif/plugin-help": ["@oclif/plugin-help@7.0.13", "", { "dependencies": { "@oclif/core": "^5.1.17" } }, "sha512-JhT03ovbzGfQ+E/v75MDToDQHJxr6aFXxy8z9BGxaaBGg8v/YCT3peg+XQkvuf3InMaugGqq5vxxXx8V6zE0BA=="],
 
     "@oclif/plugin-not-found": ["@oclif/plugin-not-found@4.0.7", "", { "dependencies": { "@inquirer/prompts": "^7.10.1", "@oclif/core": "^5.1.9", "ansis": "^3.17.0", "fast-levenshtein": "^3.0.0" } }, "sha512-i1SKG/rnCx/uy2YYzo3mthouiV5sFC+LXbudwRbjDgHEY87uSGPQG02kRYuge5s5XDmn0c8FOqzu6IVbx1aV5w=="],
+
+    "@omniwidget/a2ui": ["@omniwidget/a2ui@workspace:packages/a2ui"],
 
     "@omniwidget/adaptive-cards": ["@omniwidget/adaptive-cards@workspace:packages/adaptive-cards"],
 

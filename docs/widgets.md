@@ -35,13 +35,16 @@ loader that fails falls back to its sample.
 | [Habits](#habits) | today's habits, streaks, last 14 days | a local JSON file | Bun | S M L |
 
 Between them they use every IR node except `Image` and `Html` (see the gaps
-below; `Raster` only comes from lowering), all three actions, both gauge variants and both chart kinds.
+below; `Raster` only comes from lowering), every action (`SetState` in the
+sun and weather widgets), both gauge variants and both chart kinds.
 
 ## Sunrise & Sunset
 
 `@omniwidget/widget-sun` — the dogfood widget; see
 [Writing a widget](writing-a-widget.md) and the
-[dogfood log](dogfood-sunrise-sunset.md).
+[dogfood log](dogfood-sunrise-sunset.md). The large size pages through the
+next two weeks, four days at a time, with ‹ › buttons
+([widget-local state](ir.md#state)).
 
 ## Weather
 
@@ -51,8 +54,10 @@ follows the conditions (day, night, rain, snow, overcast).
 - **Small**: place, temperature, condition, high and low.
 - **Medium**: adds the chance of rain in the next 12 hours and a line chart of
   the temperature over the next 12 hours.
-- **Large**: adds feels-like, wind and humidity, a 24-hour temperature line,
-  a 24-hour bar chart of the chance of rain, and a list of the coming hours.
+- **Large**: adds feels-like, wind and humidity, a 24-hour chart with
+  **Temperature** and **Rain** tabs (a line of the temperature, bars of the
+  chance of rain; [widget-local state](ir.md#state)), and a list of the coming
+  hours.
 
 | Setting | Type | Default |
 |---|---|---|
@@ -243,6 +248,7 @@ What building these widgets showed about the IR, dialect and renderers.
   the registry still bundles for a browser). A `requires` field, or loaders
   that take an environment, would let a host supply its own spawner or file
   system, and say up front where a widget can run.
-- **Interactivity.** Checking off a habit, or snoozing a countdown, needs
-  widget actions that write back — the same local-state question as the
-  sun widget's paging.
+- **Interactivity that writes back.** Paging, tabs and toggles now work
+  everywhere ([widget-local state](ir.md#state)). Checking off a habit, or
+  snoozing a countdown, still needs actions that change the widget's *data*
+  (a loader input, or a write-back provider), which local state doesn't cover.

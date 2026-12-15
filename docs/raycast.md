@@ -118,6 +118,22 @@ ids that aren't array indexes.
 | `OpenUrl` | `Action.OpenInBrowser` | direct equivalent |
 | `Prompt` | `Action.CopyToClipboard` titled "Copy Prompt: …" | A widget can't push a view or open a chat with text. `AI.ask` exists but would answer into nothing visible, and the Raycast AI deeplink isn't part of the typed API. Copying lets the user paste the prompt into AI Chat or an agent. |
 | `Run` | omitted (reported) | Raycast has no shell action, and running arbitrary commands from a background widget isn't something we should do silently |
+| `SetState` | `Action` with `onAction` (kind `SetState` in the card JSON); left out when it would change nothing | see below |
+
+### Widget-local state
+
+Paging, tabs and toggles ([State](ir.md#state)) are re-rendered. `toRaycast(widget, { state })`
+first draws the widget with the given values (`State.resolve`), so only the current page of a paged
+list, and only the `when` stacks that hold, become items. Each `SetState` button becomes a card
+action; a glyph label such as "‹" gets a readable title ("Previous page", "Next page", "Toggle
+more", "Show week"). Buttons that would change nothing (‹ on the first page, the current tab) are
+left out, so the action panel only offers what works.
+
+The generated card keeps the values in React `useState`. An action's `onAction` runs `State.apply`
+and the card is mapped again with the new values; `load` doesn't run again. Values reset when
+Raycast restarts the widget. Raycast's docs say widgets support callback `Action`s and keep running
+while visible, so this should work; like the rest of the extension it hasn't been tried in a
+running Raycast.
 
 `Button` nodes become card actions, so the first one is the primary action that
 Enter or a click runs. List item actions become that item's own actions. The
@@ -133,7 +149,8 @@ Shown at 10:13 AM in Toronto on 2026-12-15 (snapshots are in
 - **medium** → Stats: `Sunset · Toronto 4:42 PM`, `Daylight 8h 57m`, and
   `7:45 AM – 4:42 PM` with the progress ring.
 - **large** → List (rows): Sunset (in 6 hrs, 30 mins) 4:42 PM; Toronto (8h 57m
-  daylight · −32s vs yesterday); the day range; then one row per day. The
+  daylight · −32s vs yesterday); the day range; then the first page of four
+  days. "Next page" is a card action that shows the next four. The
   "Next 2 weeks" heading is dropped.
 
 The generator uses **medium** for the sun widget. Its three stats suit every

@@ -7,13 +7,16 @@
  */
 import { Cause, Effect, type Layer } from "effect"
 import { type Ir, Platform, Source } from "@omniwidget/core"
-import { type RaycastCard, toRaycast } from "./mapping.ts"
+import { type Options, type RaycastCard, toRaycast } from "./mapping.ts"
 
 export interface Loaded {
   readonly card: RaycastCard
   /** "live" from `load`, "sample" after a failed load, "error" with neither. */
   readonly from: "live" | "sample" | "error"
   readonly error?: string
+  /** The built widget and mapping options, so a card can be re-mapped with new state values. */
+  readonly widget?: Ir.Widget
+  readonly options?: Options
 }
 
 export const loadCardEffect = <Config, Data>(
@@ -22,13 +25,14 @@ export const loadCardEffect = <Config, Data>(
   settings?: unknown
 ): Effect.Effect<Loaded, never, Platform.Services> =>
   Source.build(source, size, settings ?? source.defaults).pipe(
-    Effect.map((widget): Loaded => ({ card: toRaycast(widget), from: "live" })),
+    Effect.map((widget): Loaded => ({ card: toRaycast(widget), from: "live", widget })),
     Effect.catchCause((cause) => {
       const error = Cause.pretty(cause).split("\n")[0] ?? "Couldn't load"
       return Effect.sync((): Loaded => {
         if (source.sample !== undefined) {
           const widget = Source.render(source, source.sample, size)
-          return { card: toRaycast(widget, { stale: true, staleNote: `Sample data: ${error}` }), from: "sample", error }
+          const options = { stale: true, staleNote: `Sample data: ${error}` }
+          return { card: toRaycast(widget, options), from: "sample", error, widget, options }
         }
         return {
           card: { template: "Status", title: `${source.title} couldn't load`, subtitle: error, actions: [], losses: [] },

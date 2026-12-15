@@ -134,7 +134,17 @@ exports[`sun widget large maps to a stable card 1`] = `
       ]
     }
   ],
-  "actions": [],
+  "actions": [
+    {
+      "kind": "SetState",
+      "title": "Next page",
+      "set": {
+        "_tag": "SetState",
+        "name": "page",
+        "op": "inc"
+      }
+    }
+  ],
   "losses": [
     "appearance colours ignored (Raycast themes cards itself)",
     "list heading \\"Next 2 weeks\\" dropped (Raycast list cards have no sections)"

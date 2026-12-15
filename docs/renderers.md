@@ -37,7 +37,7 @@ A Swift package with two products:
   with the percentage inside), `Path` for charts and a custom `RangeView` for
   ranges. (`ProgressView` isn't used: `ImageRenderer` doesn't draw it.) The same views will back the companion app
   and a WidgetKit extension.
-- **owrender** — a command-line tool: `owrender widget.json out.png [scale]`.
+- **owrender** — a command-line tool: `owrender widget.json out.png [scale] [state-json]`.
   It renders with `ImageRenderer`, so the PNG is exactly what SwiftUI draws.
 
 ```sh
@@ -73,6 +73,92 @@ size through both renderers — `gallery.html` plus a PNG per widget and size �
 so a layout change can be checked across all of them at once.
 `bun test packages/web` measures the row cases above in headless Chrome
 (skipped when Chrome isn't installed).
+
+## Widget-local state
+
+Paging, tabs and toggles ([State](ir.md#state)) work on every surface, each
+in its own native way. The rules (`apply`, clamping, disabled buttons) are
+`packages/core/src/State.ts`, mirrored by `WidgetState` in Swift.
+
+| Surface | How | Round trip? |
+|---|---|---|
+| Web (`packages/web`) | Pre-rendered: hidden radio inputs, `<label for>` buttons, a per-widget stylesheet | none, no JavaScript |
+| SwiftUI (`WidgetView`) | Re-rendered: `@State` inside the view, or values owned by the host | none |
+| WidgetKit (`apps/macos`) | Re-rendered: `Button(intent:)` runs an App Intent that stores the values and reloads the timeline | the extension process, no app or network |
+| Raycast | Re-rendered: React `useState` in the generated card; state buttons are `Action`s with `onAction` | none |
+| Adaptive Cards | Pre-rendered: Containers with `isVisible`, `Action.ToggleVisibility` (default); or `Action.Execute` verbs; or static | none / host |
+| Static snapshots (owrender, PNG) | `State.resolve`: the defaults (or given values), state buttons hidden or disabled | — |
+
+Buttons that would change nothing (‹ on the first page, › on the last) are
+drawn disabled; a `set` button for the current value is drawn selected (filled),
+which is what tabs need.
+
+### Web
+
+`render(widget, { state?, uid? })`. Every variable becomes a group of hidden
+radio inputs, one per value, at the top of the widget; conditional content
+carries `data-ow-if="<radio id>"`, and a `<style>` in the fragment hides it
+while that radio isn't checked. `SetState` buttons are `<label for>` the radio
+of the value they set; `inc`, `dec` and `toggle` depend on the current value,
+so they are drawn once per value and each copy is shown only in its state.
+This needs no script, so it works in the gallery, static pages and sandboxed
+MCP Apps iframes alike. Each `render` call uses fresh ids (`ow-s<n>`), or pass
+`uid` for stable output. `bun test packages/web` clicks through pages, tabs and
+toggles in headless Chrome.
+
+### SwiftUI
+
+```swift
+WidgetView(doc)                                   // keeps its own @State, buttons work
+WidgetView(doc, state: values) { action, next in  // the host owns the values
+    values = next                                 // e.g. persist per instance
+}
+```
+
+Without `state`, the view starts at the defaults and keeps its own `@State`.
+With `state`, it draws those values and calls `onSetState(action, newValues)`;
+the host stores them and draws again. `owrender widget.json out.png 2
+'{"page":1}'` renders a given state.
+
+### WidgetKit
+
+A widget can't run closures, so a host passes the values in and turns state
+buttons into App Intent buttons with `\.owStateButtonWrapper`. The intent
+stores the new values (in the App Group, per instance) and WidgetKit reloads
+the timeline, which draws the widget again with them. A sketch for
+`apps/macos` (not built in this repository yet):
+
+```swift
+struct SetWidgetState: AppIntent {
+    static let title: LocalizedStringResource = "Change widget view"
+    @Parameter(title: "Instance") var instance: String
+    @Parameter(title: "Name") var name: String
+    @Parameter(title: "Op") var op: String          // set | inc | dec | toggle
+    @Parameter(title: "Value") var value: String?   // StateValue.stringValue, for set
+    init() {}
+    init(instance: String, action: SetState) {
+        self.instance = instance; name = action.name; op = action.op; value = action.value?.stringValue
+    }
+    func perform() async throws -> some IntentResult {
+        let doc = try loadDocument(instance)                       // the instance's IR
+        let vars = doc.state ?? []
+        let parsed = vars.first { $0.name == name }.flatMap { v in value.flatMap(v.value(from:)) }
+        let next = WidgetState.apply(vars, loadState(instance), SetState(name: name, op: op, value: parsed))
+        saveState(instance, next)                                  // App Group defaults, keyed by instance
+        return .result()                                           // WidgetKit reloads the timeline
+    }
+}
+
+// In the entry view:
+WidgetView(doc, hosted: true, state: loadState(instance))
+    .environment(\.owStateButtonWrapper, StateButtonWrapper { action, label in
+        AnyView(Button(intent: SetWidgetState(instance: instance, action: action)) { label }.buttonStyle(.plain))
+    })
+```
+
+Interactive widgets need macOS 14 / iOS 17. Keep the state keyed by instance
+and normalize it on load (`WidgetState.normalize`), since a refresh can change
+the IR under it.
 
 ## Rasterizing (fidelity level 3)
 
