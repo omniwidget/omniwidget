@@ -25,18 +25,34 @@ import {
   paths,
   readApprovals,
   readInstanceList,
+  readSettings,
   removeInstancesOf,
   showInstance
 } from "@omniwidget/daemon"
 import { guide, Topic } from "./Guide.ts"
 import { PREVIEW_URI } from "./Preview.ts"
-import { analyze, analyzeTemplate, DataDir, type StoredWidget, summarize, WidgetError, WidgetId, WidgetStore } from "./Widgets.ts"
+import {
+  analyze,
+  analyzeTemplate,
+  DataDir,
+  redactMessage,
+  redactValue,
+  type StoredWidget,
+  summarize,
+  WidgetError,
+  WidgetId,
+  WidgetStore
+} from "./Widgets.ts"
 
+/** MCP Apps: these tools show the preview (Server.ts only lists `_meta.ui` to hosts that support it). */
 const previewMeta = { ui: { resourceUri: PREVIEW_URI } }
+/** MCP Apps tool visibility: for the model only, not callable from the preview. */
+const modelOnly = { ui: { visibility: ["model"] } }
 
 /** How the user approves (printed for agents to relay). */
 export const DAEMON_MAIN = fileURLToPath(new URL("../../daemon/src/main.ts", import.meta.url))
 export const approveCommand = (id: string) => `bun ${DAEMON_MAIN} approve ${id}`
+export const loginCommand = (server: string) => `bun ${DAEMON_MAIN} login ${server}`
 
 /** How long create/update wait for the first real load before falling back to samples. */
 export const FIRST_LOAD_TIMEOUT = Duration.seconds(8)
@@ -57,7 +73,7 @@ const Show = Schema.Boolean.annotate({
   description: "Put the widget on the user's desktop (companion app, WidgetKit) right away. Default true."
 })
 
-const State = Schema.Literals(["ok", "error", "needs-approval"])
+const State = Schema.Literals(["ok", "error", "needs-approval", "needs-login"])
 
 const SourceInfo = Schema.Struct({
   name: Schema.String,
@@ -93,10 +109,17 @@ export const WidgetResult = Schema.Struct({
     /** live: every source loaded · mixed: some samples · sample: samples only · desktop: widgetd's latest build */
     mode: Schema.Literals(["live", "mixed", "sample", "desktop"]),
     values: Schema.Record(Schema.String, Schema.Unknown),
-    status: Schema.Record(Schema.String, Schema.Struct({ state: State, message: Schema.optionalKey(Schema.String) }))
+    status: Schema.Record(Schema.String, Schema.Struct({ state: State, message: Schema.optionalKey(Schema.String) })),
+    /**
+     * Sources whose live values are redacted here (shell/mcp data, unless the
+     * user set shareDataWithAgent): same shape, strings `‹redacted›`, numbers 0.
+     */
+    redacted: Schema.optionalKey(Schema.Array(Schema.String))
   })),
   sources: Schema.optionalKey(Schema.Array(SourceInfo)),
   approval: Schema.optionalKey(Approval),
+  /** MCP servers (OAuth) the user has to sign in to before their sources load. */
+  login: Schema.optionalKey(Schema.Struct({ needed: Schema.Boolean, servers: Schema.Array(Schema.String), instructions: Schema.String })),
   /** The desktop instance, when the widget is on the desktop. */
   instance: Schema.optionalKey(InstanceInfo)
 })
@@ -114,8 +137,15 @@ const summaryOutput = (verb: string) => (r: WidgetResult) => {
   if (r.data) {
     const states = Object.entries(r.data.status).map(([k, v]) => `${k} ${v.state}${v.message ? ` (${v.message})` : ""}`)
     lines.push(`Data (${r.data.mode}): ${states.join("; ") || "none"}.`)
+    if (r.data.redacted && r.data.redacted.length > 0) {
+      lines.push(
+        `Values from ${r.data.redacted.join(", ")} are redacted for you (‹redacted›, numbers 0; the shape is real) because the user ` +
+          `hasn't chosen to share shell/MCP data with agents. The user sees the real values.`
+      )
+    }
   }
   if (r.approval?.needed) lines.push(r.approval.instructions)
+  if (r.login?.needed) lines.push(r.login.instructions)
   return [Prompt.textPart({ text: lines.join("\n") })]
 }
 
@@ -216,7 +246,7 @@ export const ApprovalStatus = Tool.make("approval_status", {
       ].join("\n")
     })
   ]
-}).annotate(Tool.Title, "Approval status").annotate(Tool.Readonly, true)
+}).annotate(Tool.Title, "Approval status").annotate(Tool.Readonly, true).annotate(Tool.Meta, modelOnly)
 
 export const WidgetGuide = Tool.make("widget_guide", {
   description:
@@ -226,7 +256,7 @@ export const WidgetGuide = Tool.make("widget_guide", {
     topics: Schema.optionalKey(Schema.Array(Topic).annotate({ description: "Sections to include; all when omitted." }))
   }),
   success: Schema.String
-}).annotate(Tool.Title, "Widget authoring guide").annotate(Tool.Readonly, true)
+}).annotate(Tool.Title, "Widget authoring guide").annotate(Tool.Readonly, true).annotate(Tool.Meta, modelOnly)
 
 export const WidgetToolkit = Toolkit.make(
   CreateWidget,
@@ -283,8 +313,25 @@ export const WidgetToolkitLayer = WidgetToolkit.toLayer(Effect.gen(function*() {
     return { specs, approved, sources, approval: { needed: pending.length > 0, pending, instructions } }
   })
 
-  /** The first real load: http, plus shell/mcp the user already approved. Samples fill the rest. */
-  const firstLoad = Effect.fnUntraced(function*(stored: StoredWidget, specs: ReadonlyArray<Declarative.DataSpec>, approved: (s: Declarative.GatedSpec) => boolean) {
+  /**
+   * Whether the agent may see this widget's shell/mcp data: the instance's
+   * `shareDataWithAgent`, else settings.json's, else no (redact).
+   */
+  const sharesData = (instance: Instance | undefined) =>
+    instance?.shareDataWithAgent !== undefined
+      ? Effect.succeed(instance.shareDataWithAgent)
+      : Effect.map(readSettings(files, dataDir), (s) => s.shareDataWithAgent)
+
+  /**
+   * The first real load: http, plus shell/mcp the user already approved. Samples fill the rest.
+   * Unless `share`, live values of shell/mcp sources are redacted (shape kept) before rendering.
+   */
+  const firstLoad = Effect.fnUntraced(function*(
+    stored: StoredWidget,
+    specs: ReadonlyArray<Declarative.DataSpec>,
+    approved: (s: Declarative.GatedSpec) => boolean,
+    share: boolean
+  ) {
     const samples = Declarative.sampleData(specs)
     const live = yield* Declarative.load(specs, { isApproved: approved, mcp: servers.call }).pipe(
       Effect.provideContext(platform),
@@ -292,24 +339,41 @@ export const WidgetToolkitLayer = WidgetToolkit.toLayer(Effect.gen(function*() {
       Effect.map(Option.getOrUndefined),
       Effect.orElseSucceed(() => undefined)
     )
-    const values = { ...samples.values, ...live?.values }
-    const status = live?.status ?? Object.fromEntries(specs.map((s) => [s.name, { state: "error" as const, message: "didn't load in time" }]))
+    const values: Record<string, unknown> = { ...samples.values, ...live?.values }
+    const status: Record<string, { readonly state: Declarative.State; readonly message?: string }> = {
+      ...(live?.status ?? Object.fromEntries(specs.map((s) => [s.name, { state: "error" as const, message: "didn't load in time" }])))
+    }
+    const redacted: Array<string> = []
+    if (!share) {
+      for (const spec of specs) {
+        if (!Declarative.requiresApproval(spec)) continue
+        if (live?.values && Object.hasOwn(live.values, spec.name)) {
+          values[spec.name] = redactValue(live.values[spec.name])
+          redacted.push(spec.name)
+        }
+        const st = status[spec.name]
+        if (st?.message !== undefined) status[spec.name] = { ...st, message: redactMessage(st.message) }
+      }
+    }
     const loaded = specs.filter((s) => status[s.name]?.state === "ok").length
     const mode = loaded === specs.length ? "live" as const : loaded === 0 ? "sample" as const : "mixed" as const
     const source = Declarative.source({ id: stored.id, html: stored.html, title: stored.widget.title }, Declarative.httpOnly)
     const rendered = Source.render(source, { ...samples, values, now: live?.now ?? samples.now }, stored.widget.size)
     const widget = new Ir.Widget({ ...rendered, title: stored.widget.title })
-    return { widget, data: { mode, values, status } }
+    return { widget, data: { mode, values, status, ...(redacted.length > 0 ? { redacted } : {}) } }
   })
 
   /** Builds the result; `live` runs a first load (create/update), otherwise the desktop's latest build is used. */
   const toResult = Effect.fnUntraced(function*(stored: StoredWidget, options: { readonly live: boolean }) {
     const { specs, approved, sources, approval } = yield* approvalOf(stored.id, stored.html)
     const instance = yield* instanceOf(stored.id)
+    const share = yield* sharesData(instance)
     let widget = stored.widget
     let data: WidgetResult["data"]
-    if (specs.length > 0 && options.live) {
-      const first = yield* firstLoad(stored, specs, approved)
+    // widgetd's build has the real shell/mcp data in it: unless the user shares it, load again and redact instead.
+    const desktopHasPrivateData = !share && specs.some((s) => Declarative.requiresApproval(s) && approved(s))
+    if (specs.length > 0 && (options.live || (instance && desktopHasPrivateData))) {
+      const first = yield* firstLoad(stored, specs, approved, share)
       widget = first.widget
       data = first.data
     } else if (instance) {
@@ -330,6 +394,17 @@ export const WidgetToolkitLayer = WidgetToolkit.toLayer(Effect.gen(function*() {
           `(configured: ${configured.length > 0 ? configured.join(", ") : "none"}); those sources will fail until the user adds them.`
       )
     }
+    const loginServers = data
+      ? [...new Set(specs.flatMap((s) => (s.source === "mcp" && data.status[s.name]?.state === "needs-login" ? [s.server] : [])))].sort()
+      : []
+    const login = loginServers.length > 0
+      ? {
+        needed: true,
+        servers: loginServers,
+        instructions: `MCP server(s) ${loginServers.join(", ")} need the user to sign in (OAuth) before their sources load; the desktop widget shows ` +
+          `"Needs login". Ask the user to run: ${loginServers.map(loginCommand).join(" and ")} (it opens their browser). You can't sign in for them.`
+      }
+      : undefined
     const result: WidgetResult = {
       id: stored.id,
       title: stored.widget.title,
@@ -340,6 +415,7 @@ export const WidgetToolkitLayer = WidgetToolkit.toLayer(Effect.gen(function*() {
       widget,
       ...(data ? { data } : {}),
       ...(specs.length > 0 ? { sources, approval } : {}),
+      ...(login ? { login } : {}),
       ...(instance ? { instance: instanceInfo(instance) } : {})
     }
     return result

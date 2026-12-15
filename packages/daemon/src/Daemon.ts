@@ -25,7 +25,7 @@ import { Declarative, Ir, Platform, Source } from "@omniwidget/core"
 import { approvalHash, approvalsPath, isApprovedIn, pendingItems, pendingPath, readApprovals } from "./Approvals.ts"
 import { CSS, render } from "@omniwidget/web"
 import { Files } from "./Files.ts"
-import { defaultInstances, type Instance, InstancesJson } from "./Instances.ts"
+import { defaultInstances, type Instance, InstancesJson, withInstancesLock } from "./Instances.ts"
 import { gatedSpecs, libraryDir, readSaved, type SavedWidget } from "./Library.ts"
 import { McpServers } from "./McpServers.ts"
 import { type AnySource, Sources } from "./Registry.ts"
@@ -109,9 +109,19 @@ export class Daemon extends Context.Service<Daemon, {
       const readInstances = Effect.gen(function*() {
         const text = yield* files.read(p.instancesFile)
         if (Option.isNone(text)) {
-          yield* files.writeAtomic(p.instancesFile, JSON.stringify(defaultInstances, null, 2) + "\n")
-          yield* Effect.logInfo(`created ${p.instancesFile} with default instances`)
-          return defaultInstances
+          // Under the instances lock, and only if nobody created it meanwhile.
+          const created = yield* withInstancesLock(dataDir, Effect.gen(function*() {
+            if (Option.isSome(yield* files.read(p.instancesFile))) return false
+            yield* files.writeAtomic(p.instancesFile, JSON.stringify(defaultInstances, null, 2) + "\n")
+            return true
+          }))
+          if (created) {
+            yield* Effect.logInfo(`created ${p.instancesFile} with default instances`)
+            return defaultInstances
+          }
+          const again = yield* files.read(p.instancesFile)
+          if (Option.isNone(again)) return defaultInstances
+          return yield* Schema.decodeUnknownEffect(InstancesJson)(again.value)
         }
         return yield* Schema.decodeUnknownEffect(InstancesJson)(text.value)
       })

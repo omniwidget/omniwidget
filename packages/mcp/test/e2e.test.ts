@@ -128,11 +128,37 @@ test("create_widget → instance → widgetd builds IR with data; approval unloc
         waitFor("pending.json to clear", () => readJson(join(dataDir, "pending.json")), (f) => f?.pending?.length === 0)
       )
 
-      // 5. Now approved, get_widget shows widgetd's live build; approval_status agrees.
-      const got = decodeResult((yield* client.callTool({ name: "get_widget", arguments: { id: result.id } })).structuredContent)
-      expect(got.data?.mode).toBe("desktop")
-      expect(JSON.stringify(got.widget.root)).toContain("Design review")
+      // 5. Now approved, get_widget doesn't hand the agent the MCP data by default: same shape, redacted.
+      const redacted = yield* client.callTool({ name: "get_widget", arguments: { id: result.id } })
+      const got = decodeResult(redacted.structuredContent)
+      expect(got.data?.mode).toBe("live")
+      expect(got.data?.redacted).toEqual(["events"])
+      expect(got.data?.values.events).toEqual([
+        { title: "‹redacted›", start: "‹redacted›", url: "‹redacted›" },
+        { title: "‹redacted›", start: "‹redacted›", url: "‹redacted›" }
+      ])
+      expect(got.data?.values.wx).toEqual({ temperature_2m: 21.6 }) // http data isn't redacted
+      expect(JSON.stringify(got.widget.root)).not.toContain("Design review")
+      expect(JSON.stringify(got.widget.root)).toContain("‹redacted›")
+      expect(JSON.stringify(redacted)).not.toContain("Standup")
       expect(got.approval?.needed).toBe(false)
+
+      // The user opts in (settings.json): get_widget shows widgetd's live build.
+      yield* Effect.promise(() => Bun.write(join(dataDir, "settings.json"), JSON.stringify({ shareDataWithAgent: true })))
+      const shared = decodeResult((yield* client.callTool({ name: "get_widget", arguments: { id: result.id } })).structuredContent)
+      expect(shared.data?.mode).toBe("desktop")
+      expect(JSON.stringify(shared.widget.root)).toContain("Design review")
+
+      // A per-instance setting wins over the global one.
+      const file = yield* Effect.promise(() => readJson(p.instancesFile))
+      file.instances[0].shareDataWithAgent = false
+      yield* Effect.promise(() => Bun.write(p.instancesFile, JSON.stringify(file)))
+      const perInstance = decodeResult((yield* client.callTool({ name: "get_widget", arguments: { id: result.id } })).structuredContent)
+      expect(perInstance.data?.redacted).toEqual(["events"])
+      expect(JSON.stringify(perInstance.widget.root)).not.toContain("Design review")
+      delete file.instances[0].shareDataWithAgent
+      yield* Effect.promise(() => Bun.write(p.instancesFile, JSON.stringify(file)))
+      yield* Effect.promise(() => Bun.write(join(dataDir, "settings.json"), "{}"))
 
       // 6. hide, show at another size, delete.
       yield* client.callTool({ name: "hide_widget", arguments: { id: result.id } })

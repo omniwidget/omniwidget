@@ -245,3 +245,31 @@ export class WidgetStore extends Context.Service<WidgetStore, {
     })
   )
 }
+
+// ── data exposure ───────────────────────────────────────────────────────────
+
+/** What agents see instead of a string from a shell or MCP source (unless the user shares data). */
+export const REDACTED = "‹redacted›"
+
+/**
+ * The same shape with nothing in it: strings become `‹redacted›`, numbers 0;
+ * arrays keep their length, objects their keys, booleans and null stay. The
+ * template still renders every row and branch, so the agent can debug the
+ * layout without seeing the data.
+ */
+export const redactValue = (value: unknown): unknown =>
+  typeof value === "string"
+    ? REDACTED
+    : typeof value === "number"
+    ? 0
+    : Array.isArray(value)
+    ? value.map(redactValue)
+    : value !== null && typeof value === "object"
+    ? Object.fromEntries(Object.entries(value).map(([k, v]) => [k, redactValue(v)]))
+    : value
+
+/** An error message without what a command or tool printed (stderr, an error result's content). */
+export const redactMessage = (message: string): string =>
+  message
+    .replace(/(exited with -?\d+):[\s\S]*$/, `$1: ${REDACTED}`)
+    .replace(/(returned an error):[\s\S]*$/, `$1: ${REDACTED}`)

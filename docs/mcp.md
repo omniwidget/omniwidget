@@ -36,6 +36,40 @@ change (`…/omniwidget/widgets/`).
 
 ## Adding it to a client
 
+`scripts/register-claude.ts` prints both registrations for this checkout,
+with absolute paths (Claude Desktop doesn't inherit your shell's `PATH`, so
+it names the `bun` that runs the script):
+
+```sh
+bun scripts/register-claude.ts                       # print only; changes nothing
+bun scripts/register-claude.ts --data-dir /tmp/ow    # with OMNIWIDGET_DATA_DIR for the server
+bun scripts/register-claude.ts --apply               # merge into claude_desktop_config.json
+```
+
+It prints the `mcpServers` entry for `claude_desktop_config.json` and the
+`claude mcp add --scope user …` command for Claude Code. `--apply` copies
+`~/Library/Application Support/Claude/claude_desktop_config.json` to
+`claude_desktop_config.json.<timestamp>.bak`, then sets only
+`mcpServers.omniwidget` (`--name` to choose another), keeping every other
+key; a config that isn't valid JSON is left alone. Restart Claude Desktop
+afterwards. For Claude Code, run the printed command yourself.
+
+To try it in a real host:
+
+1. `bun install`, then `bun scripts/register-claude.ts` and add the entry
+   (or `--apply`), or run the `claude mcp add` command.
+2. Start widgetd (`bun run daemon`) and the companion app, with the same
+   `OMNIWIDGET_DATA_DIR` if you set one.
+3. Restart Claude Desktop (or start `claude`), check that the `omniwidget`
+   tools are listed, and ask for a widget ("make me a widget with the
+   weather in Berlin"). In an MCP Apps host the preview builds up while
+   Claude writes; elsewhere you get the text result.
+4. The widget appears on the desktop. For shell or MCP data, approve with
+   the command Claude relays; for OAuth servers, sign in with
+   `widgetd login <server>`.
+
+Or by hand:
+
 **Claude Code**
 
 ```sh
@@ -70,11 +104,11 @@ Run `bun install` in the repository first.
 | `create_widget` | `title`, `size?` (`small`, `medium`, `large`, `wide`), `html`, `show?` (default `true`), `position?` (`{ x, y }`) | The new id, the count of each node kind, warnings, the HTML and the IR; for declarative widgets also `data`, `sources` and `approval`; `instance` when it's on the desktop. |
 | `update_widget` | `id`, `html?`, `title?`, `size?` | The same as `create_widget`. Fields you leave out keep their current values; a new `size` resizes the desktop instance too. |
 | `list_widgets` | — | `{ widgets: [{ id, title, size, updatedAt, shown }] }`, newest first. |
-| `get_widget` | `id` | The widget's HTML and IR, plus the same summary as `create_widget`. On the desktop, the IR is widgetd's latest build (`data.mode: "desktop"`). |
+| `get_widget` | `id` | The widget's HTML and IR, plus the same summary as `create_widget`. On the desktop, the IR is widgetd's latest build (`data.mode: "desktop"`) — unless it holds shell/mcp data the user hasn't shared with agents; then it's a fresh load with those values redacted (see [What the agent sees](data-sources.md#what-the-agent-sees)). |
 | `delete_widget` | `id` | `{ id, deleted: true }`; removes the file and its desktop instances. |
 | `show_widget` | `id`, `size?`, `position?` | `{ id, instance: { id, size, hidden } }`: adds the desktop instance, or resizes / moves / unhides it. |
 | `hide_widget` | `id` | The same; sets `hidden`, keeping the position. |
-| `approval_status` | `id` | `{ id, sources: [{ name, source, summary, needsApproval, approved }], approval: { needed, pending, instructions } }`. Read-only: it can't approve. |
+| `approval_status` | `id` | `{ id, sources: [{ name, source, summary, needsApproval, approved }], approval: { needed, pending, instructions } }`. Read-only: it can't approve. Model-only (`_meta.ui.visibility: ["model"]`), like `widget_guide`. |
 
 - **Title and size.** On create, `title` is required. `size` defaults to the
   `size` attribute of `<ow-widget>`, then `medium`. After that, the saved
@@ -99,7 +133,14 @@ Run `bun install` in the repository first.
   against the servers in `<dataDir>/mcp.json`. `widget` is rendered with
   that data, samples filling in for whatever didn't load; `data.mode` is
   `live`, `mixed` or `sample`, and `data.values` / `data.status` carry the
-  values and each source's state.
+  values and each source's state. Values from `shell` and `mcp` sources are
+  redacted (same shape, `‹redacted›` strings, zeros; `data.redacted` names
+  them) unless the user set `shareDataWithAgent`
+  ([What the agent sees](data-sources.md#what-the-agent-sees)).
+- **Sign-in.** When a source's MCP server needs an OAuth login, its state is
+  `needs-login`, the result has `login: { needed, servers, instructions }`,
+  and the text asks the agent to relay `bun …/packages/daemon/src/main.ts
+  login <server>`.
 - **Approval.** When a `shell` or `mcp` source isn't approved, `approval.needed`
   is true and the text tells the agent what to ask for, e.g.
   `Ask the user to approve it by running: bun …/packages/daemon/src/main.ts approve desk-3fk9qa`.
@@ -114,8 +155,12 @@ Run `bun install` in the repository first.
 
 `create_widget`, `update_widget` and `get_widget` carry
 `_meta: { ui: { resourceUri: "ui://omniwidget/preview.html" } }`, which tells
-MCP Apps hosts to show the preview for those calls. Hosts without MCP Apps
-just show the text result.
+MCP Apps hosts to show the preview for those calls, and `approval_status` and
+`widget_guide` carry `_meta: { ui: { visibility: ["model"] } }`. Both are only
+listed for clients that advertise MCP Apps in `initialize`
+(`capabilities.extensions["io.modelcontextprotocol/ui"].mimeTypes` containing
+`text/html;profile=mcp-app`); other clients get the same tools without
+`_meta.ui` and the text result.
 
 ## The live preview
 
@@ -223,21 +268,35 @@ under the official host. Fixed while adding it: size reports went out before
 `containerDimensions` were ignored; no `ui/update-model-context`; no host
 logging.
 
+Done since the first round:
+
+- **Client capability check.** `_meta.ui` (the preview link and tool
+  visibility) is only listed for clients that advertise
+  `extensions["io.modelcontextprotocol/ui"]` with our MIME type (ext-apps'
+  `getUiCapability` check). Effect's McpServer gives a tool one static
+  descriptor, so `Server.ts` wraps the McpServer service for the toolkit:
+  tools with `_meta.ui` register as a per-request tool source whose
+  `tools/list` reads `McpServer.clientCapabilities` and drops `_meta.ui` for
+  other clients; calls go to the same handler, with the same argument
+  validation.
+- **Tool `visibility`.** `approval_status` and `widget_guide` are
+  `["model"]`: the preview never calls them. The rest keep the default
+  `["model", "app"]`.
+- **Resource `_meta.ui`.** Declared on the `resources/list` entry (so hosts
+  can review it at connection time) as well as on the content:
+  `prefersBorder: false`, plus `csp.resourceDomains` when the user lists image
+  hosts in `<dataDir>/settings.json` (`"imageDomains": ["https://images.example.com"]`,
+  `https://` origins only, `*.` allowed; anything else is ignored). Without
+  it the restrictive default CSP applies and remote `<img>` stays blocked.
+  `McpServer.resource` has no `_meta` option, so the resource is registered
+  through the McpServer service's `addResource` with an `McpSchema.Resource`
+  that carries `_meta`; `resources/read` re-reads settings.json, the listing
+  uses the value at start.
+
 Not done (spec `2026-01-26` unless noted):
 
-- **Resource `_meta.ui`.** The resource content declares only
-  `prefersBorder: false`. That's correct for `csp` (the page loads nothing,
-  so the restrictive default applies) and `permissions` (none needed), and
-  `domain` isn't needed. The draft spec also lets servers put `_meta.ui` on
-  the `resources/list` entry so hosts can review it at connection time; we
-  don't. Remote `<img>` in widgets stays blocked under the default CSP;
-  allowing it would need `csp.resourceDomains` listing each image host.
-- **Client capability check.** Servers SHOULD only register UI tools when the
-  client advertises `extensions["io.modelcontextprotocol/ui"].mimeTypes`; we
-  always attach `_meta.ui.resourceUri` (hosts without MCP Apps ignore it, and
-  the text result stands on its own).
-- **Tool `visibility`.** Not set, so the default `["model", "app"]` applies;
-  there are no app-only tools.
+- **`permissions`, `domain`.** Not declared: the page needs no camera,
+  microphone, geolocation or clipboard, and no dedicated origin.
 - **Display modes.** The page declares `inline` only and never sends
   `ui/request-display-mode`; `fullscreen` and `pip` aren't offered (a widget
   is a fixed small size). `displayMode`, `availableDisplayModes`, `locale`,
@@ -270,9 +329,17 @@ Not done (spec `2026-01-26` unless noted):
   `Declarative.preview(html)` renders samples while streaming.
 - Live data refreshes on the desktop (widgetd), not in the chat preview: the
   preview shows the first load.
-- The server and the companion app both write `instances.json` (atomic
-  read-modify-write, not locked); a write from one landing in the same
-  instant as the other's can lose that other change.
+- `instances.json` is written by the MCP server, widgetd (when it creates the
+  defaults) and the companion app. Every TypeScript writer takes
+  `<dataDir>/instances.json.lock` for its read-modify-write
+  (`packages/daemon/src/Lock.ts`; the app follows the same convention):
+  create the lock file exclusively (`O_CREAT|O_EXCL`, `wx`) containing
+  `{"pid": <pid>, "at": <ms since the epoch>}`; if it exists, retry with
+  backoff (5 ms doubling to 100 ms, jittered) for about 2 s, then fail; a lock
+  whose `at` is more than 10 s old (or, if unreadable, whose mtime is) is
+  stale and is removed; release by unlinking it, only if it still holds what
+  we wrote; the write itself is a temp file renamed over `instances.json`.
+  A writer that ignores the lock can still lose an update.
 - While an `update_widget` call streams, the preview only knows the new HTML,
   so it uses the `<ow-widget>` size (or `medium`) until the result arrives
   with the saved size.
