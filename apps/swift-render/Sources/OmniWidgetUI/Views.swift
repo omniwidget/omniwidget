@@ -85,10 +85,31 @@ struct NodeView: View {
                 Text(value).font(font("title")).foregroundStyle(toneColor(tone))
                 if let delta { Text(delta).font(.system(size: 12)) }
             }
-        case let .gauge(label, value, tone):
-            VStack(alignment: .leading, spacing: 4) {
-                if let label { Text(label).font(.system(size: 12)).foregroundStyle(toneColor(.muted)) }
-                ProgressView(value: value).tint(toneColor(tone))
+        case let .gauge(label, value, variant, tone):
+            // Drawn with shapes: ProgressView doesn't draw in ImageRenderer.
+            if variant == "ring" {
+                VStack(spacing: 4) {
+                    ZStack {
+                        Circle().stroke(fg.opacity(0.16), lineWidth: 5)
+                        Circle().trim(from: 0, to: value)
+                            .stroke(toneColor(tone), style: StrokeStyle(lineWidth: 5, lineCap: .round))
+                            .rotationEffect(.degrees(-90))
+                        Text("\(Int((value * 100).rounded()))%").font(.system(size: 12, weight: .semibold).monospacedDigit())
+                    }
+                    .frame(width: 44, height: 44)
+                    if let label { Text(label).font(.system(size: 12)).foregroundStyle(toneColor(.muted)).lineLimit(1) }
+                }
+            } else {
+                VStack(alignment: .leading, spacing: 4) {
+                    if let label { Text(label).font(.system(size: 12)).foregroundStyle(toneColor(.muted)).lineLimit(1) }
+                    GeometryReader { g in
+                        ZStack(alignment: .leading) {
+                            Capsule().fill(fg.opacity(0.16))
+                            Capsule().fill(toneColor(tone)).frame(width: max(0, min(1, value)) * g.size.width)
+                        }
+                    }
+                    .frame(height: 8)
+                }
             }
         case let .chart(kind, label, points):
             ChartView(kind: kind, label: label, points: points)
@@ -140,7 +161,8 @@ struct NodeView: View {
                     NodeView(node: child)
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            // Rows hug their content unless they spread it out.
+            .frame(maxWidth: justify == "between" || justify == "end" ? .infinity : nil, alignment: .leading)
         } else {
             let a: HorizontalAlignment = switch align {
             case "center": .center
@@ -205,7 +227,9 @@ struct ChartView: View {
             if let label { Text(label).font(.system(size: 12)).opacity(0.68) }
             GeometryReader { g in
                 let vals = points.compactMap { $0 }
-                let hi = max(1, vals.max() ?? 1), lo = min(0, vals.min() ?? 0)
+                // Bars stand on zero; a line fills the height between its extremes.
+                let hi = kind == "line" ? (vals.max() ?? 1) : max(1, vals.max() ?? 1)
+                let lo = kind == "line" ? (vals.min() ?? 0) : min(0, vals.min() ?? 0)
                 let step = g.size.width / CGFloat(max(1, points.count - 1))
                 let y = { (v: Double) in g.size.height * (1 - (v - lo) / max(hi - lo, 1e-9)) }
                 if kind == "line" {

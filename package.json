@@ -30,6 +30,13 @@
     "@omniwidget/web": "workspace:*",
     "@omniwidget/widget-sun": "workspace:*",
     "@omniwidget/mcp": "workspace:*",
-    "@omniwidget/raycast": "workspace:*"
+    "@omniwidget/raycast": "workspace:*",
+    "@omniwidget/widget-countdown": "workspace:*",
+    "@omniwidget/widget-github-prs": "workspace:*",
+    "@omniwidget/widget-habits": "workspace:*",
+    "@omniwidget/widget-system": "workspace:*",
+    "@omniwidget/widget-weather": "workspace:*",
+    "@omniwidget/widget-world-clocks": "workspace:*",
+    "@omniwidget/widgets": "workspace:*"
   }
 }

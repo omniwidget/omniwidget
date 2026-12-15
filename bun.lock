@@ -10,7 +10,14 @@
         "@omniwidget/mcp": "workspace:*",
         "@omniwidget/raycast": "workspace:*",
         "@omniwidget/web": "workspace:*",
+        "@omniwidget/widget-countdown": "workspace:*",
+        "@omniwidget/widget-github-prs": "workspace:*",
+        "@omniwidget/widget-habits": "workspace:*",
         "@omniwidget/widget-sun": "workspace:*",
+        "@omniwidget/widget-system": "workspace:*",
+        "@omniwidget/widget-weather": "workspace:*",
+        "@omniwidget/widget-world-clocks": "workspace:*",
+        "@omniwidget/widgets": "workspace:*",
       },
       "devDependencies": {
         "@types/bun": "^1.4.5",
@@ -67,10 +74,63 @@
         "@omniwidget/core": "workspace:*",
       },
     },
+    "packages/widgets": {
+      "name": "@omniwidget/widgets",
+      "dependencies": {
+        "@omniwidget/core": "workspace:*",
+        "@omniwidget/widget-countdown": "workspace:*",
+        "@omniwidget/widget-github-prs": "workspace:*",
+        "@omniwidget/widget-habits": "workspace:*",
+        "@omniwidget/widget-sun": "workspace:*",
+        "@omniwidget/widget-system": "workspace:*",
+        "@omniwidget/widget-weather": "workspace:*",
+        "@omniwidget/widget-world-clocks": "workspace:*",
+      },
+    },
+    "widgets/countdown": {
+      "name": "@omniwidget/widget-countdown",
+      "dependencies": {
+        "@omniwidget/core": "workspace:*",
+      },
+    },
+    "widgets/github-prs": {
+      "name": "@omniwidget/widget-github-prs",
+      "dependencies": {
+        "@effect/platform-bun": "4.2.1",
+        "@omniwidget/core": "workspace:*",
+      },
+    },
+    "widgets/habits": {
+      "name": "@omniwidget/widget-habits",
+      "dependencies": {
+        "@effect/platform-bun": "4.2.1",
+        "@omniwidget/core": "workspace:*",
+      },
+    },
     "widgets/sun": {
       "name": "@omniwidget/widget-sun",
       "dependencies": {
         "@omniwidget/core": "workspace:*",
+      },
+    },
+    "widgets/system": {
+      "name": "@omniwidget/widget-system",
+      "dependencies": {
+        "@effect/platform-bun": "4.2.1",
+        "@omniwidget/core": "workspace:*",
+      },
+    },
+    "widgets/weather": {
+      "name": "@omniwidget/widget-weather",
+      "dependencies": {
+        "@omniwidget/core": "workspace:*",
+      },
+    },
+    "widgets/world-clocks": {
+      "name": "@omniwidget/widget-world-clocks",
+      "dependencies": {
+        "@omniwidget/core": "workspace:*",
+        "@omniwidget/widget-sun": "workspace:*",
       },
     },
   },
@@ -183,7 +243,21 @@
 
     "@omniwidget/web": ["@omniwidget/web@workspace:packages/web"],
 
+    "@omniwidget/widget-countdown": ["@omniwidget/widget-countdown@workspace:widgets/countdown"],
+
+    "@omniwidget/widget-github-prs": ["@omniwidget/widget-github-prs@workspace:widgets/github-prs"],
+
+    "@omniwidget/widget-habits": ["@omniwidget/widget-habits@workspace:widgets/habits"],
+
     "@omniwidget/widget-sun": ["@omniwidget/widget-sun@workspace:widgets/sun"],
+
+    "@omniwidget/widget-system": ["@omniwidget/widget-system@workspace:widgets/system"],
+
+    "@omniwidget/widget-weather": ["@omniwidget/widget-weather@workspace:widgets/weather"],
+
+    "@omniwidget/widget-world-clocks": ["@omniwidget/widget-world-clocks@workspace:widgets/world-clocks"],
+
+    "@omniwidget/widgets": ["@omniwidget/widgets@workspace:packages/widgets"],
 
     "@raycast/api": ["@raycast/api@2.17.0", "", { "dependencies": { "@oclif/core": "^5.1.9", "@oclif/plugin-autocomplete": "^4.0.5", "@oclif/plugin-help": "^7.0.5", "@oclif/plugin-not-found": "^4.0.5", "@types/node": "26.6.5", "@types/react": "19.3.0", "clipboardy": "^5.3.2", "esbuild": "^0.28.2", "open": "^11.0.4", "react": "19.3.1" }, "peerDependencies": { "react-devtools": "8.0.0" }, "optionalPeers": ["react-devtools"], "bin": { "ray": "bin/run.js" } }, "sha512-etgDU7r92NQulgo3BB4ZBNZcuzZb2MRptzo8eKyt2wxAIewpOAbbP+k1ilMwPQC+mHP1bHziRFk8z3lI5C+SVA=="],
 

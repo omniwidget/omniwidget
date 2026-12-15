@@ -89,7 +89,11 @@ const widget = yield* Source.build(SunWidget, "large", { ...SunWidget.defaults, 
 render(widget)                       // web adapter → HTML string
 ```
 
-or for every size and both renderers at once: `bun scripts/render.ts out`.
+or for every widget, every size and both renderers at once:
+`bun scripts/render.ts out --sample` (drop `--sample` to run the real
+loaders). Add new widgets to `packages/widgets/src/index.ts` so the gallery,
+the site and other packages pick them up; [the catalog](widgets.md) lists the
+ones that ship.
 
 ## 6. Test
 

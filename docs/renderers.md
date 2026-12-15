@@ -33,8 +33,9 @@ A Swift package with two products:
 - **OmniWidgetUI** — `WidgetDocument` (a `Decodable` mirror of the IR) and
   `WidgetView`, which draws it with native SwiftUI: `HStack`/`VStack` with
   first-text-baseline alignment and spacers for `justify: between`, system
-  fonts with monospaced digits, `ProgressView` for gauges, `Path` for charts and
-  a custom `RangeView` for ranges. The same views will back the companion app
+  fonts with monospaced digits, shapes for gauges (a capsule bar, or a ring
+  with the percentage inside), `Path` for charts and a custom `RangeView` for
+  ranges. (`ProgressView` isn't used: `ImageRenderer` doesn't draw it.) The same views will back the companion app
   and a WidgetKit extension.
 - **owrender** — a command-line tool: `owrender widget.json out.png [scale]`.
   It renders with `ImageRenderer`, so the PNG is exactly what SwiftUI draws.
@@ -46,6 +47,24 @@ apps/swift-render/.build/release/owrender out/sun-large.json out/sun-large.png 2
 
 `Html` nodes show a placeholder in SwiftUI; hosts should lower the widget first
 so those nodes arrive as rasterized images.
+
+## Shared layout rules
+
+Both renderers follow the same rules, so one source looks the same on each:
+
+- A **vertical stack** without `align` fills the width; with `align` it hugs
+  its content. A **horizontal stack** hugs its content unless `justify` is
+  `between` or `end`, when it fills the width to spread its children.
+- Inside a row, bar gauges, charts, ranges and lists take the remaining width;
+  text, badges, buttons, rings and nested rows keep their natural size.
+- Text never wraps: it truncates with an ellipsis, list cells included.
+- A **line chart** is scaled between its lowest and highest point; a **bar
+  chart** stands on zero.
+- A **ring gauge** is 44 pt with its percentage inside and its label below.
+
+`bun run render` (`scripts/render.ts`) draws every registered widget in every
+size through both renderers — `gallery.html` plus a PNG per widget and size —
+so a layout change can be checked across all of them at once.
 
 ## Rasterizing (fidelity level 3)
 
@@ -66,5 +85,5 @@ surface that can't draw them. Snapshotting in the companion app is planned.
    anything missing falls back to a snapshot) and `render(widget)`.
 2. Lower with `Fidelity.lower` before rendering.
 3. Register it with `Adapters.make({ output: [...] })`.
-4. Render the sun widget in all sizes and compare against the web and SwiftUI
-   output.
+4. Render every widget (`bun scripts/render.ts out --sample`) and compare
+   against the web and SwiftUI output.
