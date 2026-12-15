@@ -29,6 +29,7 @@
     "@omniwidget/daemon": "workspace:*",
     "@omniwidget/web": "workspace:*",
     "@omniwidget/widget-sun": "workspace:*",
-    "@omniwidget/mcp": "workspace:*"
+    "@omniwidget/mcp": "workspace:*",
+    "@omniwidget/raycast": "workspace:*"
   }
 }

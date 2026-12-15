@@ -1,0 +1,43 @@
+/**
+ * Loading a widget source for a Raycast card: run `load`, render one size,
+ * map it. If `load` fails, fall back to the source's `sample` data (marked
+ * stale), and failing that, to a Status card that says what went wrong.
+ *
+ * Returns a Promise so the generated React component doesn't need Effect.
+ */
+import { Cause, Effect } from "effect"
+import { type Ir, Source } from "@omniwidget/core"
+import { type RaycastCard, toRaycast } from "./mapping.ts"
+
+export interface Loaded {
+  readonly card: RaycastCard
+  /** "live" from `load`, "sample" after a failed load, "error" with neither. */
+  readonly from: "live" | "sample" | "error"
+  readonly error?: string
+}
+
+export const loadCardEffect = <Config, Data>(
+  source: Source.WidgetSource<Config, Data>,
+  size: Ir.Size,
+  settings?: unknown
+): Effect.Effect<Loaded> =>
+  Source.build(source, size, settings ?? source.defaults).pipe(
+    Effect.map((widget): Loaded => ({ card: toRaycast(widget), from: "live" })),
+    Effect.catchCause((cause) => {
+      const error = Cause.pretty(cause).split("\n")[0] ?? "Couldn't load"
+      return Effect.sync((): Loaded => {
+        if (source.sample !== undefined) {
+          const widget = Source.render(source, source.sample, size)
+          return { card: toRaycast(widget, { stale: true, staleNote: `Sample data: ${error}` }), from: "sample", error }
+        }
+        return {
+          card: { template: "Status", title: `${source.title} couldn't load`, subtitle: error, actions: [], losses: [] },
+          from: "error",
+          error
+        }
+      })
+    })
+  )
+
+export const loadCard = <Config, Data>(source: Source.WidgetSource<Config, Data>, size: Ir.Size, settings?: unknown) =>
+  Effect.runPromise(loadCardEffect(source, size, settings))

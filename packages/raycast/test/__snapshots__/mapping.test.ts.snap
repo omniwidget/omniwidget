@@ -1,0 +1,143 @@
+// Bun Snapshot v1, https://bun.sh/docs/test/snapshots
+
+exports[`sun widget small maps to a stable card 1`] = `
+"{
+  "template": "Stats",
+  "emptyState": {
+    "title": "Sunrise & Sunset",
+    "subtitle": "Nothing to show yet"
+  },
+  "items": [
+    {
+      "id": "sunset",
+      "title": "Sunset",
+      "value": "4:42 PM"
+    },
+    {
+      "id": "sunrise-sunset",
+      "title": "Sunrise & Sunset",
+      "value": "28%",
+      "fraction": 0.2756771252346474,
+      "tooltip": "8h 57m of day"
+    }
+  ],
+  "actions": [],
+  "losses": [
+    "appearance colours ignored (Raycast themes cards itself)"
+  ]
+}"
+`;
+
+exports[`sun widget medium maps to a stable card 1`] = `
+"{
+  "template": "Stats",
+  "emptyState": {
+    "title": "Sunrise & Sunset",
+    "subtitle": "Nothing to show yet"
+  },
+  "items": [
+    {
+      "id": "sunset-toronto",
+      "title": "Sunset · Toronto",
+      "value": "4:42 PM"
+    },
+    {
+      "id": "daylight",
+      "title": "Daylight",
+      "value": "8h 57m"
+    },
+    {
+      "id": "7-45-am-4-42-pm",
+      "title": "7:45 AM – 4:42 PM",
+      "value": "28%",
+      "fraction": 0.2756771252346474
+    }
+  ],
+  "actions": [],
+  "losses": [
+    "appearance colours ignored (Raycast themes cards itself)"
+  ]
+}"
+`;
+
+exports[`sun widget large maps to a stable card 1`] = `
+"{
+  "template": "List",
+  "layout": "rows",
+  "emptyState": {
+    "title": "Sunrise & Sunset",
+    "subtitle": "Nothing to show yet"
+  },
+  "items": [
+    {
+      "id": "sunset",
+      "title": "Sunset",
+      "subtitle": "in 6 hrs, 30 mins",
+      "accessories": [
+        {
+          "text": "4:42 PM"
+        }
+      ]
+    },
+    {
+      "id": "toronto",
+      "title": "Toronto",
+      "subtitle": "8h 57m daylight · −32s vs yesterday"
+    },
+    {
+      "id": "7-45-am-4-42-pm",
+      "title": "7:45 AM – 4:42 PM",
+      "accessories": [
+        {
+          "text": "28%"
+        }
+      ]
+    },
+    {
+      "id": "today",
+      "title": "Today",
+      "subtitle": "7:45 – 4:42",
+      "accessories": [
+        {
+          "text": "8h 57m"
+        }
+      ]
+    },
+    {
+      "id": "tomorrow",
+      "title": "Tomorrow",
+      "subtitle": "7:46 – 4:42",
+      "accessories": [
+        {
+          "text": "8h 57m"
+        }
+      ]
+    },
+    {
+      "id": "thu-dec-17",
+      "title": "Thu, Dec 17",
+      "subtitle": "7:46 – 4:43",
+      "accessories": [
+        {
+          "text": "8h 56m"
+        }
+      ]
+    },
+    {
+      "id": "fri-dec-18",
+      "title": "Fri, Dec 18",
+      "subtitle": "7:47 – 4:43",
+      "accessories": [
+        {
+          "text": "8h 56m"
+        }
+      ]
+    }
+  ],
+  "actions": [],
+  "losses": [
+    "appearance colours ignored (Raycast themes cards itself)",
+    "list heading \\"Next 2 weeks\\" dropped (Raycast list cards have no sections)"
+  ]
+}"
+`;
