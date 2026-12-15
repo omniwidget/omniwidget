@@ -313,8 +313,16 @@ export const mcpServersLayer = Layer.unwrap(Effect.gen(function*() {
   return McpServers.layerAt(yield* DataDir)
 }))
 
-/** The production daemon. */
-export const layer = layerNoDeps.pipe(
-  Layer.provide(mcpServersLayer),
-  Layer.provide([Files.layer, Sources.layer, DataDir.layer, Platform.layer])
-)
+/**
+ * The production daemon on a given platform. A bundled or compiled host
+ * (`bun build --compile`, the widgetd embedded in Omniwidget.app) can't load
+ * `Platform.layer`'s lazy imports and passes its own (see main.ts).
+ */
+export const layerWith = (platform: Layer.Layer<Platform.Services>) =>
+  layerNoDeps.pipe(
+    Layer.provide(mcpServersLayer),
+    Layer.provide([Files.layer, Sources.layer, DataDir.layer, platform])
+  )
+
+/** The production daemon, picking its platform at first use. */
+export const layer = layerWith(Platform.layer)

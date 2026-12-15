@@ -5,6 +5,7 @@
   "exports": { ".": "./src/index.ts" },
   "bin": { "widgetd": "./src/main.ts" },
   "dependencies": {
+    "@effect/platform-bun": "4.2.1",
     "@modelcontextprotocol/client": "^2.5.0",
     "@omniwidget/core": "workspace:*",
     "@omniwidget/web": "workspace:*",
