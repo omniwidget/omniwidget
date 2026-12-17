@@ -19,11 +19,16 @@ if [ "${1:-}" = device ]; then
     -derivedDataPath build/DerivedData -destination 'generic/platform=iOS' -allowProvisioningUpdates build | tail -n 5
   app=build/DerivedData/Build/Products/Release-iphoneos/Omniwidget.app
   # Install and launch on the first iPhone connected by cable (or $OMNIWIDGET_DEVICE).
-  device=${OMNIWIDGET_DEVICE:-$(xcrun devicectl list devices 2>/dev/null | awk '/connected/ && /physical/ {print $0}' |
-    while read -r line; do
-      id=$(echo "$line" | grep -oE '[0-9A-F]{8}-[0-9A-F]{16}')
-      [ -n "$id" ] && xcrun devicectl device info details --device "$id" 2>/dev/null | grep -q 'Transport Type: wired' && { echo "$id"; break; }
-    done)}
+  wired_iphone() {
+    for id in $(xcrun devicectl list devices 2>/dev/null | awk '/connected/ && /physical/' | grep -oE '[0-9A-F]{8}-[0-9A-F]{16}'); do
+      if xcrun devicectl device info details --device "$id" 2>/dev/null | grep -q 'Transport Type: wired'; then
+        echo "$id"
+        return
+      fi
+    done
+  }
+  device=${OMNIWIDGET_DEVICE:-}
+  [ -n "$device" ] || device=$(wired_iphone)
   if [ -z "$device" ]; then echo "built $app (no wired iPhone found; set OMNIWIDGET_DEVICE to install)"; exit 0; fi
   xcrun devicectl device install app --device "$device" "$app"
   xcrun devicectl device process launch --device "$device" "$bundle_id" || true
