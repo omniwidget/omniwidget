@@ -60,6 +60,10 @@ instance ("From your Mac · id · size"). Unconfigured widgets show the first.
 | `OpenUrl` | `Link` to the URL; the app opens http(s)/mailto in the browser |
 | `Prompt` | `Link` to `omniwidget://prompt?text=…`; the app opens `claude://claude.ai/new?q=<text>` if Claude can open it (`LSApplicationQueriesSchemes`), else copies the text and says so |
 | `Run` | inert |
+| `SetState` (`data-set`) | `Button(intent:)` with `SetWidgetStateIntent` (`Widgets/Intents.swift`): runs in the extension, stores the values in `<group>/state/<key>.<family>.json` and WidgetKit redraws, as on macOS |
+
+The IR's `relevance` (0–1) becomes `TimelineEntry.relevance`, which Smart
+Stacks use to pick the widget to show.
 
 **Claude's URL scheme on iOS is unverified.** `claude://claude.ai/new?q=` is
 what Claude for Mac handles ([macOS widgets](macos-widgets.md#actions)); we

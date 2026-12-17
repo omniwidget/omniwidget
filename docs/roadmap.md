@@ -50,10 +50,8 @@
 2. **Distribution** — public repository, signed and notarized app, Homebrew,
    TestFlight for iOS.
 3. **TLS for Mac→iPhone sync** with a pinned certificate.
-4. **WidgetKit state buttons on iOS** — the macOS extension's
-   `SetWidgetStateIntent` and relevance, in the iOS extension.
 
-Done since the first roadmap: WidgetKit state buttons and relevance (macOS),
+Done since the first roadmap: WidgetKit state buttons and relevance (macOS and iOS),
 native vector graphics and Swift Charts, raster
 snapshots as a last resort, widget-local state, the settings and approvals UI,
 OAuth for remote MCP servers, A2UI input, iOS.

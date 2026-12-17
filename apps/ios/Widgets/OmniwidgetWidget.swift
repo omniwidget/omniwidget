@@ -57,6 +57,14 @@ struct Entry: TimelineEntry {
     let key: String?
     let doc: WidgetDocument?
     let message: String
+    /// The family drawn and its stored widget-local state (Intents.swift).
+    var family: String = "systemSmall"
+    var state: StateValues = [:]
+
+    /// The IR's `relevance` (0–1) for Smart Stacks; none when the widget has no opinion.
+    var relevance: TimelineEntryRelevance? {
+        doc?.relevance.map { TimelineEntryRelevance(score: Float($0)) }
+    }
 }
 
 struct Provider: AppIntentTimelineProvider {
@@ -96,7 +104,9 @@ struct Provider: AppIntentTimelineProvider {
         guard let doc = Store.document(key, size: irSize(for: family)) else {
             return Entry(date: .now, key: key, doc: nil, message: "Waiting for \(key)…")
         }
-        return Entry(date: .now, key: key, doc: doc, message: "")
+        let name = familyName(family)
+        return Entry(date: .now, key: key, doc: doc, message: "", family: name,
+                     state: WidgetStateStore.load(key: key, family: name))
     }
 }
 
@@ -110,7 +120,8 @@ struct OmniwidgetEntryView: View {
         let isAccessory = [.accessoryCircular, .accessoryRectangular, .accessoryInline].contains(family)
         Group {
             if let doc = entry.doc {
-                FamilyContent(doc: doc, family: family)
+                FamilyContent(doc: doc, family: family, state: entry.state,
+                              stateButtons: entry.key.map { intentStateButtons(key: $0, family: entry.family) })
                     .containerBackground(for: .widget) {
                         if isAccessory { Color.clear } else { doc.backgroundColor }
                     }

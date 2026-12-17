@@ -29,6 +29,16 @@ func irSize(for family: WidgetFamily) -> String {
     }
 }
 
+/// The family's name (`systemSmall` …): the key widget-local state is stored under.
+func familyName(_ family: WidgetFamily) -> String {
+    phoneFamilies.first { $0.family == family }?.name ?? "systemSmall"
+}
+
+/// `irSize(for:)` by family name, for App Intents (which carry strings).
+func irSize(forFamilyName name: String) -> String {
+    irSize(for: phoneFamilies.first { $0.name == name }?.family ?? .systemSmall)
+}
+
 // MARK: Actions
 
 enum ClaudeLink {
@@ -211,13 +221,20 @@ struct AccessoryContent: View {
 struct FamilyContent: View {
     let doc: WidgetDocument
     let family: WidgetFamily
+    /// Widget-local state values (the extension's stored ones); empty draws the defaults.
+    var state: StateValues = [:]
+    /// How SetState buttons are drawn: App Intent buttons in the extension;
+    /// nil (app previews, snapshots) draws plain buttons.
+    var stateButtons: StateButtonWrapper? = nil
 
     var body: some View {
         switch family {
         case .accessoryCircular, .accessoryRectangular, .accessoryInline:
             AccessoryContent(doc: doc, family: family)
         default:
-            WidgetView(doc, hosted: true).environment(\.owActionWrapper, widgetActions)
+            WidgetView(doc, hosted: true, state: state)
+                .environment(\.owActionWrapper, widgetActions)
+                .environment(\.owStateButtonWrapper, stateButtons)
         }
     }
 }
