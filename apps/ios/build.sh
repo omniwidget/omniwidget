@@ -4,7 +4,9 @@
 #   ./build.sh                 Debug build for the simulator
 #   ./build.sh run             … then install and launch it on the booted simulator
 #   ./build.sh snapshot        … run it with -snapshot and copy the PNGs to build/snapshots
-#   ./build.sh device          build for a device (needs Local.xcconfig with your team)
+#   ./build.sh device          build for a device (needs Local.xcconfig with your team and an Apple
+#                              account in Xcode → Settings → Accounts), install and launch it on the
+#                              iPhone connected by cable (or $OMNIWIDGET_DEVICE)
 set -eu
 cd "$(dirname "$0")"
 bun engine/build.ts build/omniwidget-engine.js
@@ -12,8 +14,19 @@ xcodegen generate --quiet
 bundle_id=dev.omniwidget.ios
 if [ "${1:-}" = device ]; then
   [ -f Local.xcconfig ] || { echo "copy Local.xcconfig.example to Local.xcconfig and set DEVELOPMENT_TEAM" >&2; exit 1; }
+  set -o pipefail
   xcodebuild -project OmniwidgetIOS.xcodeproj -scheme Omniwidget -configuration Release \
     -derivedDataPath build/DerivedData -destination 'generic/platform=iOS' -allowProvisioningUpdates build | tail -n 5
+  app=build/DerivedData/Build/Products/Release-iphoneos/Omniwidget.app
+  # Install and launch on the first iPhone connected by cable (or $OMNIWIDGET_DEVICE).
+  device=${OMNIWIDGET_DEVICE:-$(xcrun devicectl list devices 2>/dev/null | awk '/connected/ && /physical/ {print $0}' |
+    while read -r line; do
+      id=$(echo "$line" | grep -oE '[0-9A-F]{8}-[0-9A-F]{16}')
+      [ -n "$id" ] && xcrun devicectl device info details --device "$id" 2>/dev/null | grep -q 'Transport Type: wired' && { echo "$id"; break; }
+    done)}
+  if [ -z "$device" ]; then echo "built $app (no wired iPhone found; set OMNIWIDGET_DEVICE to install)"; exit 0; fi
+  xcrun devicectl device install app --device "$device" "$app"
+  xcrun devicectl device process launch --device "$device" "$bundle_id" || true
   exit 0
 fi
 xcodebuild -project OmniwidgetIOS.xcodeproj -scheme Omniwidget -configuration Debug \
