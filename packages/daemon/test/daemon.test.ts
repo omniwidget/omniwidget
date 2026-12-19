@@ -70,7 +70,12 @@ const waitFor = (path: string, check: (text: string | undefined) => boolean) =>
   Effect.gen(function*() {
     for (let i = 0; i < 400; i++) {
       const text = yield* readText(path)
-      if (check(text)) return text
+      if (check(text)) {
+        // Let the instance fiber finish trailing writes (e.g. .html) and park on TestClock.
+        yield* Effect.promise(() => Bun.sleep(25))
+        yield* Effect.yieldNow
+        return text
+      }
       yield* Effect.promise(() => Bun.sleep(5))
     }
     return yield* Effect.die(new Error(`timed out waiting for ${path}: ${yield* readText(path)}`))
