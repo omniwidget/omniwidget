@@ -45,6 +45,12 @@ struct ContentView: View {
                     }
                     if let e = model.macInfo.error, model.pairing != nil { Text(e).foregroundStyle(.red) }
                 }
+
+                Section {
+                } footer: {
+                    Text("Omniwidget \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.0")")
+                        .frame(maxWidth: .infinity, alignment: .center)
+                }
             }
             .navigationTitle("Omniwidget")
             .navigationDestination(for: String.self) { key in DetailView(key: key) }
@@ -52,7 +58,7 @@ struct ContentView: View {
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
-                        Button("Paste Widget HTML", systemImage: "doc.on.clipboard") { model.pastefromClipboard() }
+                        Button("Paste Widget HTML", systemImage: "doc.on.clipboard") { model.pasteFromClipboard() }
                         Section("Samples") {
                             Button("Weather (live, Open-Meteo)") { model.propose(html: Samples.weather) }
                             Button("Focus (static, Prompt button)") { model.propose(html: Samples.focus) }

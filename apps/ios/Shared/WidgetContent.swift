@@ -135,7 +135,9 @@ struct Compact: Equatable {
         }
         walk(doc.root)
         func text(at i: Int) -> Compact {
-            guard case let .text(t, _, tone) = leaves[i] else { fatalError() }
+            guard case let .text(t, _, tone) = leaves[i] else {
+                return Compact(kind: .text, label: "", value: doc.title, fraction: nil, tone: .default)
+            }
             let label = leaves[..<i].reversed().compactMap { n -> String? in
                 if case let .text(m, _, .muted) = n { return m } else { return nil }
             }.first ?? doc.title

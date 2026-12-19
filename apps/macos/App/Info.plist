@@ -34,7 +34,7 @@
 	<array>
 		<dict>
 			<key>CFBundleURLName</key>
-			<string>dev.omniwidget.run</string>
+			<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
 				<string>omniwidget</string>
@@ -50,5 +50,9 @@
 	<string>$(OMNIWIDGET_AGENT_LABEL).plist</string>
 	<key>OmniwidgetAgentMachService</key>
 	<string>$(OMNIWIDGET_AGENT_MACH_SERVICE)</string>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
+	<key>NSHumanReadableCopyright</key>
+	<string>Copyright © 2026 Agusti F. MIT License.</string>
 </dict>
 </plist>

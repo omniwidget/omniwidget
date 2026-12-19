@@ -67,6 +67,18 @@ struct MenuContent: View {
         Button("Open Data Folder") { NSWorkspace.shared.open(DataDir.url) }
         Button("Reload") { model.reloadInstances(); model.reloadWidgets() }.keyboardShortcut("r")
         Divider()
+        Button("About omniwidget") {
+            let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.0"
+            let credits = NSAttributedString(
+                string: "https://github.com/agustif/omniwidget",
+                attributes: [.link: URL(string: "https://github.com/agustif/omniwidget")!]
+            )
+            NSApp.activate(ignoringOtherApps: true)
+            NSApp.orderFrontStandardAboutPanel(options: [
+                .applicationVersion: version,
+                .credits: credits,
+            ])
+        }
         Button("Quit omniwidget") { NSApp.terminate(nil) }.keyboardShortcut("q")
     }
 }

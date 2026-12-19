@@ -12,6 +12,12 @@ cd "$(dirname "$0")"
 bun engine/build.ts build/omniwidget-engine.js
 xcodegen generate --quiet
 bundle_id=dev.omniwidget.ios
+if [ -f Local.xcconfig ]; then
+  cfg_id=$(grep -E "^[[:space:]]*OMNIWIDGET_BUNDLE_ID[[:space:]]*=" Local.xcconfig 2>/dev/null \
+    | tail -n 1 \
+    | sed -E "s|^[^=]*=[[:space:]]*||; s|[[:space:]]*//.*$||; s|[[:space:]]+$||")
+  [ -n "$cfg_id" ] && bundle_id="$cfg_id"
+fi
 if [ "${1:-}" = device ]; then
   [ -f Local.xcconfig ] || { echo "copy Local.xcconfig.example to Local.xcconfig and set DEVELOPMENT_TEAM" >&2; exit 1; }
   set -o pipefail

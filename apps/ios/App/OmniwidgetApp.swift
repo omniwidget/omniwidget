@@ -87,7 +87,7 @@ final class AppModel: ObservableObject {
         do {
             cachedEngine = try DeclarativeEngine.bundled()
         } catch {
-            engineError = String(describing: error)
+            engineError = "Widget engine failed to start: \(error)"
         }
         return cachedEngine
     }
@@ -105,13 +105,17 @@ final class AppModel: ObservableObject {
         if SyncClient.pairing != nil {
             do { try await SyncClient.sync() } catch { if force { banner = String(describing: error) } }
         }
-        if let engine { _ = await PhoneLibrary.refreshAll(engine: engine, force: force) }
+        if let engine {
+            _ = await PhoneLibrary.refreshAll(engine: engine, force: force)
+        } else {
+            banner = engineError ?? "Widget engine unavailable."
+        }
         reload()
         WidgetCenter.shared.reloadAllTimelines()
     }
 
     func refresh(_ id: String) async {
-        guard let engine else { return }
+        guard let engine else { banner = engineError ?? "Widget engine unavailable."; return }
         do { try await PhoneLibrary.refresh(id, engine: engine) } catch { banner = String(describing: error) }
         reload()
         WidgetCenter.shared.reloadAllTimelines()
@@ -153,7 +157,7 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func pastefromClipboard() {
+    func pasteFromClipboard() {
         guard let text = UIPasteboard.general.string, !text.isEmpty else {
             banner = "The clipboard has no text. Copy a widget's HTML first."
             return
