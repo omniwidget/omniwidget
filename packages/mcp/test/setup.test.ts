@@ -2,6 +2,7 @@ import { afterEach, expect, test } from "bun:test"
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
+import { Declarative, Ir } from "@omniwidget/core"
 import { runSetup, runUninstall, SKILL_MD } from "../../../scripts/setup.ts"
 
 const ROOT = resolve(import.meta.dir, "../../..")
@@ -22,6 +23,34 @@ afterEach(() => {
 test("embedded SKILL_MD matches skills/omniwidget/SKILL.md", async () => {
   const fileText = await Bun.file(join(ROOT, "skills", "omniwidget", "SKILL.md")).text()
   expect(SKILL_MD).toBe(fileText)
+})
+
+test("SKILL.md HTML reference examples pass Declarative.define and preview with zero Html fallbacks", async () => {
+  const text = await Bun.file(join(ROOT, "skills", "omniwidget", "SKILL.md")).text()
+  const blocks = [...text.matchAll(/```html\n([\s\S]*?)```/g)].map((m) => m[1]!)
+  expect(blocks.length).toBeGreaterThanOrEqual(2)
+
+  const findHtml = (node: Ir.Node): Array<string> => {
+    switch (node._tag) {
+      case "Html":
+        return [node.html]
+      case "Stack":
+        return node.children.flatMap(findHtml)
+      case "Raster":
+        return findHtml(node.of)
+      default:
+        return []
+    }
+  }
+
+  for (const html of blocks) {
+    const def = Declarative.define(html)
+    expect(def.errors).toEqual([])
+    expect(def.warnings).toEqual([])
+    for (const spec of def.specs) expect(spec.sample).toBeDefined()
+    const widget = Declarative.preview(html, "skill-example")
+    expect(findHtml(widget.root)).toEqual([])
+  }
 })
 
 test("runSetup installs skills and MCP servers across all detected agents, is idempotent, and runUninstall cleans up", async () => {
