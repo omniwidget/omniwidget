@@ -93,7 +93,7 @@ const sections = parsedDocs
         return `href="#${docId}"`
       })
       .replace(/href="(?:\.\.\/)?(CHANGELOG\.md|LICENSE)"/g, (_, file: string) =>
-        `href="https://github.com/agustif/omniwidget/blob/main/${file}"`
+        `href="https://github.com/omniwidget/omniwidget/blob/main/${file}"`
       )
       .replace(/<table>/g, '<div class="scroll"><table>')
       .replace(/<\/table>/g, "</table></div>")
@@ -246,7 +246,7 @@ footer p{margin:0 0 6px;max-width:70ch}
 </main>
 
 <footer class="band"><div class="wrap">
-  <p>omniwidget is an independent, <a href="https://github.com/agustif/omniwidget/blob/main/LICENSE">MIT-licensed</a> project (<a href="https://github.com/agustif/omniwidget">GitHub</a>). It is not affiliated with or endorsed by Anthropic, Raycast, Apple, Microsoft or Google.</p>
+  <p>omniwidget is an independent, <a href="https://github.com/omniwidget/omniwidget/blob/main/LICENSE">MIT-licensed</a> project (<a href="https://github.com/omniwidget/omniwidget">GitHub</a>). It is not affiliated with or endorsed by Anthropic, Raycast, Apple, Microsoft or Google.</p>
   <p>This page is built from the project's own docs and runs the project's own code.</p>
 </div></footer>
 <script type="module">${js}</script>

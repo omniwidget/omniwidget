@@ -7,7 +7,7 @@ Runbook for taking `omniwidget` public, publishing the npm CLI, and distributing
 1. **Flip repository visibility** in GitHub (`Settings → Danger Zone → Change visibility → Make public`) or via the GitHub CLI:
 
    ```sh
-   gh repo edit agustif/omniwidget --visibility public --accept-visibility-change-consequences
+   gh repo edit omniwidget/omniwidget --visibility public --accept-visibility-change-consequences
    ```
 
 2. **Enable GitHub Pages**: in `Settings → Pages`, set **Source** to **GitHub Actions**. `.github/workflows/pages.yml` builds `site/dist` (including `.nojekyll`) and deploys automatically on pushes to `main` once the repository is public.

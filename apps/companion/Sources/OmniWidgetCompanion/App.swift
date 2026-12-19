@@ -70,8 +70,8 @@ struct MenuContent: View {
         Button("About omniwidget") {
             let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.0"
             let credits = NSAttributedString(
-                string: "https://github.com/agustif/omniwidget",
-                attributes: [.link: URL(string: "https://github.com/agustif/omniwidget")!]
+                string: "https://github.com/omniwidget/omniwidget",
+                attributes: [.link: URL(string: "https://github.com/omniwidget/omniwidget")!]
             )
             NSApp.activate(ignoringOtherApps: true)
             NSApp.orderFrontStandardAboutPanel(options: [

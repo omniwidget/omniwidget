@@ -137,7 +137,7 @@ const pkg = {
   },
   repository: {
     type: "git",
-    url: "https://github.com/agustif/omniwidget.git"
+    url: "https://github.com/omniwidget/omniwidget.git"
   },
   keywords: [
     "widgets",

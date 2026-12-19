@@ -4,7 +4,7 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/agustif/omniwidget.git"
+    "url": "https://github.com/omniwidget/omniwidget.git"
   },
   "private": true,
   "type": "module",
