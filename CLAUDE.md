@@ -16,10 +16,9 @@ Bun for everything (`bun test`, `bun run typecheck`, `bun run render`,
 `owrender` CLI; build with `swift build -c release` there).
 
 Docs are the source of truth for the site: edit `docs/*.md` and `README.md`,
-then `bun run site`. When the IR changes, follow "Changing the IR" in
-`docs/ir.md` (dialect, both renderers, `IR.swift`, docs). The site is published
-as a claude.ai artifact (slug c09a97af-62eb-44f2-9ddf-23d1a94eb749); republish
-site/dist with base_version from get_artifact.
+then `bun run site` (writes `site/dist`, deployed via GitHub Pages). When the
+IR changes, follow "Changing the IR" in `docs/ir.md` (dialect, both renderers,
+`IR.swift`, docs).
 
 # Learning more about Effect
 

@@ -8,3 +8,8 @@ site/dist
 apps/macos/Local.xcconfig
 apps/macos/Omniwidget.xcodeproj
 apps/macos/build
+.swiftpm/
+.rift/
+dist/
+*.tgz
+packages/raycast/.test-out/
