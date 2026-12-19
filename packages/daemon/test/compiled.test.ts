@@ -45,7 +45,10 @@ test("the compiled widgetd builds the default instances in OMNIWIDGET_DATA_DIR a
   const dataDir = join(root, "data")
   const daemon = start(dataDir)
   try {
-    expect(await waitFor(() => existsSync(join(dataDir, "instances", "sun-small.small.json")))).toBe(true)
+    expect(await waitFor(() =>
+      existsSync(join(dataDir, "instances", "sun-small.small.json")) &&
+      existsSync(join(dataDir, "instances", "sun-small.json"))
+    )).toBe(true)
     const doc = JSON.parse(await readFile(join(dataDir, "instances", "sun-small.json"), "utf8"))
     expect(doc.size).toBe("small")
     expect((await readFile(daemonLockPath(dataDir), "utf8")).trim()).toBe(String(daemon.pid))
