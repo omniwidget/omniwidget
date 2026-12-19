@@ -20,6 +20,9 @@ targets:
     sources:
       - path: App
       - path: Shared
+        excludes: [PrivacyInfo.xcprivacy]
+      - path: Shared/PrivacyInfo.xcprivacy
+        buildPhase: resources
       # The declarative engine (packages/core/src/jsc/engine.ts) bundled by
       # engine/build.ts; build.sh makes it before xcodebuild.
       - path: build/omniwidget-engine.js
@@ -38,13 +41,16 @@ targets:
         CODE_SIGN_ENTITLEMENTS: App/Omniwidget.entitlements
         GENERATE_INFOPLIST_FILE: NO
         TARGETED_DEVICE_FAMILY: "1"
-        ASSETCATALOG_COMPILER_APPICON_NAME: ""
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
   OmniwidgetWidgets:
     type: app-extension
     platform: iOS
     sources:
       - path: Widgets
       - path: Shared
+        excludes: [PrivacyInfo.xcprivacy]
+      - path: Shared/PrivacyInfo.xcprivacy
+        buildPhase: resources
       - path: build/omniwidget-engine.js
         buildPhase: resources
     dependencies:

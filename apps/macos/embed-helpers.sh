@@ -23,7 +23,11 @@ mkdir -p "$contents/Helpers"
 # exceptions under the hardened runtime (Helpers/widgetd.entitlements, given
 # to codesign as is: no comments in it, AMFI's parser rejects them).
 if [ -n "${EXPANDED_CODE_SIGN_IDENTITY:-}" ]; then
-  codesign --force --sign "$EXPANDED_CODE_SIGN_IDENTITY" --options runtime --timestamp=none \
+  ts_flag="--timestamp=none"
+  case "${EXPANDED_CODE_SIGN_IDENTITY_NAME:-}" in
+    "Developer ID"*) ts_flag="--timestamp" ;;
+  esac
+  codesign --force --sign "$EXPANDED_CODE_SIGN_IDENTITY" --options runtime "$ts_flag" \
     --identifier "$OMNIWIDGET_BUNDLE_ID.widgetd" \
     --entitlements "$SRCROOT/Helpers/widgetd.entitlements" "$contents/Helpers/widgetd"
 fi
