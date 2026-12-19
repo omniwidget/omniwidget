@@ -36,6 +36,25 @@ change (`…/omniwidget/widgets/`).
 
 ## Adding it to a client
 
+### One-command setup (`omniwidget setup`)
+
+Run `omniwidget setup` (from Homebrew or the npm CLI, or `bun run setup` in a checkout) to install the `omniwidget` skill and register the MCP server across every detected agent on your machine without overwriting unrelated config:
+
+```sh
+brew install omniwidget/tap/omniwidget && omniwidget setup   # macOS standalone bundle
+npx omniwidget@latest setup                                # npm / bunx
+omniwidget setup --dry-run                                 # preview changes only
+omniwidget setup --yes                                     # non-interactive apply
+omniwidget uninstall                                       # remove skills and MCP entries
+```
+
+Detected targets:
+
+- **Skills** (`omniwidget/SKILL.md`): Claude Code (`~/.claude/skills`), Codex (`~/.codex/skills`), Antigravity (`~/.gemini/config/skills`), and cross-agent (`~/.agents/skills`).
+- **MCP servers**: Claude Desktop, Claude Code (`~/.claude.json`), Codex (`~/.codex/config.toml`), Cursor (`~/.cursor/mcp.json`), OpenCode (`~/.config/opencode/opencode.json`), Pi (`~/.pi/agent/mcp.json`), and Antigravity (`~/.gemini/config/mcp_config.json`).
+
+### Claude-only script (`scripts/register-claude.ts`)
+
 `scripts/register-claude.ts` prints both registrations for this checkout,
 with absolute paths (Claude Desktop doesn't inherit your shell's `PATH`, so
 it names the `bun` that runs the script):

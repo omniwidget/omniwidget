@@ -41,9 +41,9 @@ Requirements: [Bun](https://bun.sh) 1.4+; for native rendering, macOS 14+ with
 Xcode or Swift 6.
 
 ```sh
-npx omniwidget mcp               # or bunx omniwidget mcp (standalone npm CLI)
-bun scripts/register-claude.ts --apply   # register MCP server with Claude Desktop / Claude Code
-./scripts/install.sh             # build and install macOS app, widgets, and background agent
+brew install omniwidget/tap/omniwidget && omniwidget setup   # macOS CLI, companion app, skill + MCP setup
+npx omniwidget@latest setup                                # configure agents via npm / bunx
+./scripts/install.sh                                       # build and install macOS app, widgets, and agent from source
 
 bun install
 bun test && bun run typecheck
@@ -51,6 +51,7 @@ bun test && bun run typecheck
 bun run render out --sample      # every widget, every size: out/gallery.html + SwiftUI PNGs
 bun run daemon                   # widgetd: keeps widget instances built
 bun run mcp                      # MCP server for Claude (see docs/mcp.md to register it)
+bun run setup                    # configure detected coding agents from this checkout
 
 (cd apps/companion && swift build -c release) && apps/companion/.build/release/omniwidget-companion
 (cd apps/macos && ./build.sh install)          # Omniwidget.app + macOS widgets, with widgetd and a background agent inside (docs/macos-widgets.md)
@@ -125,7 +126,8 @@ apps/swift-render        SwiftUI renderer (OmniWidgetUI) + owrender CLI
 apps/companion           floating-panel companion app
 apps/macos               Omniwidget.app + WidgetKit extension + background agent + embedded widgetd (XcodeGen)
 apps/ios                 iPhone app + Home/Lock Screen widgets (XcodeGen)
-scripts/                 render.ts (gallery), site.ts (docs site), register-claude.ts, install.sh, package-macos.sh, pack-npm.ts
+scripts/                 render.ts (gallery), site.ts (docs site), setup.ts, register-claude.ts, install.sh, package-macos.sh, pack-npm.ts
+skills/                  omniwidget/SKILL.md installed by `omniwidget setup`
 docs/                    the documentation (the site is generated from it)
 ```
 

@@ -26,8 +26,9 @@ Initial public release.
 
 ### CLI & Packaging
 
-- **Unified `omniwidget` CLI** (`packages/cli`, `scripts/pack-npm.ts`): standalone npm bundle supporting `npx omniwidget mcp`, `daemon`, and related commands.
-- **macOS release packaging & installer**: `scripts/package-macos.sh` for standalone `arm64` release tarballs + `SHA256SUMS.txt`, `./scripts/install.sh`, and `scripts/register-claude.ts`.
+- **Multi-agent installer (`omniwidget setup` / `uninstall`)**: installs `skills/omniwidget/SKILL.md` and registers the MCP server across Claude Desktop, Claude Code, Codex, Cursor, OpenCode, Pi, and Antigravity without touching unrelated settings.
+- **Unified `omniwidget` CLI** (`packages/cli`, `scripts/pack-npm.ts`): standalone npm bundle supporting `omniwidget setup`, `mcp`, `daemon`, `register-claude`, and `render`.
+- **macOS release bundle & Homebrew tap** (`scripts/package-macos.sh`, `omniwidget/homebrew-tap`): standalone `arm64` tarball shipping `omniwidget`, `omniwidget-mcp`, `widgetd`, `owrender`, `omniwidget-companion`, prebuilt `share/omniwidget/preview.html`, and `SHA256SUMS.txt`, plus `./scripts/install.sh`.
 
 ### Security & Hardening
 

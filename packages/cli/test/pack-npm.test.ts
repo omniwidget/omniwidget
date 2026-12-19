@@ -36,6 +36,11 @@ test("omniwidget --version, --help, and daemon --help work from dist/npm", () =>
   const dh = Bun.spawnSync(["bun", BIN_CLI, "daemon", "--help"])
   expect(dh.exitCode).toBe(0)
   expect(dh.stdout.toString()).toContain("usage: widgetd")
+
+  const sd = Bun.spawnSync(["bun", BIN_CLI, "setup", "--dry-run"])
+  expect(sd.exitCode).toBe(0)
+  expect(sd.stdout.toString()).toContain("omniwidget setup will:")
+  expect(sd.stdout.toString()).toContain("Dry run: nothing was written.")
 })
 
 test("omniwidget-mcp serves initialize, tools/list, and prebuilt preview.html over stdio", async () => {

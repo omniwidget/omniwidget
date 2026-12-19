@@ -12,6 +12,7 @@
  * read approvals but never grant them).
  */
 import { existsSync } from "node:fs"
+import { basename } from "node:path"
 import { fileURLToPath } from "node:url"
 import * as BunServices from "@effect/platform-bun/BunServices"
 import { Duration, Effect, Layer, Option, Schema } from "effect"
@@ -57,6 +58,8 @@ export const DAEMON_MAIN = fileURLToPath(new URL("../../daemon/src/main.ts", imp
 const daemonCmdPrefix = (): string =>
   process.env.OMNIWIDGET_CLI_CMD
     ? `${process.env.OMNIWIDGET_CLI_CMD} daemon`
+    : basename(process.execPath) === "omniwidget"
+    ? "omniwidget daemon"
     : existsSync(DAEMON_MAIN)
     ? `bun ${DAEMON_MAIN}`
     : "bunx omniwidget daemon"

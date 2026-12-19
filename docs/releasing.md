@@ -27,7 +27,13 @@ bun scripts/pack-npm.ts
 
 For automated publishing on GitHub Releases, add an `NPM_TOKEN` repository secret (`Settings → Secrets and variables → Actions`). `.github/workflows/release.yml` automatically runs `npm publish --access public` on `dist/npm` when `NPM_TOKEN` is present.
 
-## 3. Apple distribution paths
+## 3. Homebrew tap (`omniwidget/homebrew-tap`)
+
+`brew install omniwidget/tap/omniwidget` installs the standalone macOS `arm64` bundle (`omniwidget`, `omniwidget-mcp`, `widgetd`, `owrender`, `omniwidget-companion`, plus prebuilt `share/omniwidget/preview.html`) from the published GitHub Release tarball.
+
+After `.github/workflows/release.yml` finishes uploading the release assets, update `Formula/omniwidget.rb` in `omniwidget/homebrew-tap` with the new version URL and the exact digest from `SHA256SUMS.txt`.
+
+## 4. Apple distribution paths
 
 ### Why source builds need per-team signing
 

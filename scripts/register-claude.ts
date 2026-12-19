@@ -18,7 +18,7 @@
 import { existsSync } from "node:fs"
 import { copyFile, mkdir } from "node:fs/promises"
 import { homedir } from "node:os"
-import { dirname, join, resolve } from "node:path"
+import { basename, dirname, join, resolve } from "node:path"
 import { parseArgs } from "node:util"
 
 export const defaultConfigPath = (platform: string = process.platform): string => {
@@ -117,15 +117,26 @@ export const runRegisterClaude = async (args: ReadonlyArray<string> = Bun.argv.s
     process.exit(0)
   }
   const dataDir = values["data-dir"] ?? process.env.OMNIWIDGET_DATA_DIR
-  const usePackage = values.package || !existsSync(MAIN)
-  const siblingBunx = join(dirname(process.execPath), "bunx")
-  const bunx = existsSync(siblingBunx) ? siblingBunx : (Bun.which("bunx") ?? "bunx")
-  const e = entry({
-    bun: process.execPath,
-    dataDir: dataDir ? resolve(dataDir) : undefined,
-    package: usePackage,
-    bunx
-  })
+  const isCompiledBinary = basename(process.execPath) === "omniwidget"
+  let e: Entry
+  if (isCompiledBinary && !values.package) {
+    const bin = Bun.which("omniwidget") ?? process.execPath
+    e = {
+      command: bin,
+      args: ["mcp"],
+      ...(dataDir ? { env: { OMNIWIDGET_DATA_DIR: resolve(dataDir) } } : {})
+    }
+  } else {
+    const usePackage = values.package || !existsSync(MAIN)
+    const siblingBunx = join(dirname(process.execPath), "bunx")
+    const bunx = existsSync(siblingBunx) ? siblingBunx : (Bun.which("bunx") ?? "bunx")
+    e = entry({
+      bun: process.execPath,
+      dataDir: dataDir ? resolve(dataDir) : undefined,
+      package: usePackage,
+      bunx
+    })
+  }
   const name = values.name
 
   console.log(`Claude Desktop — add this to "mcpServers" in ${values.config}:\n`)

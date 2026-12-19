@@ -3,6 +3,8 @@
  * page with the browser bundle of `preview/app.ts` (the real HtmlDialect
  * parser and web renderer) and the renderer's CSS inlined.
  */
+import { realpathSync } from "node:fs"
+import { dirname, join } from "node:path"
 import { Context, Effect, Layer, Schema } from "effect"
 import { CSS, SIZES } from "@omniwidget/web"
 
@@ -57,6 +59,14 @@ export const buildPreview: Effect.Effect<string, PreviewBuildError> = Effect.try
     if (prebuiltPath) {
       const file = Bun.file(prebuiltPath)
       if (await file.exists()) return await file.text()
+    }
+    let execDir: string | undefined
+    try { execDir = dirname(realpathSync(process.execPath)) } catch { /* ignore */ }
+    if (execDir) {
+      for (const candidate of [join(execDir, "preview.html"), join(execDir, "..", "share", "omniwidget", "preview.html")]) {
+        const f = Bun.file(candidate)
+        if (await f.exists()) return await f.text()
+      }
     }
     const localPrebuilt = Bun.file(new URL("./preview.html", import.meta.url))
     if (await localPrebuilt.exists()) return await localPrebuilt.text()

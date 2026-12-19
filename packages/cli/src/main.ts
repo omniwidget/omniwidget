@@ -17,10 +17,13 @@ import { type AnyWidgetSource, widgets } from "@omniwidget/widgets"
 import { runDaemon } from "../../daemon/src/main.ts"
 import { runMcp } from "../../mcp/src/main.ts"
 import { runRegisterClaude } from "../../../scripts/register-claude.ts"
+import { runSetupCli, runUninstallCli } from "../../../scripts/setup.ts"
 
 const USAGE = `omniwidget ${VERSION}
 
 usage:
+  omniwidget setup [--yes|-y] [--dry-run] [--package] [--name <name>] [--data-dir <dir>]
+  omniwidget uninstall [--yes|-y] [--dry-run] [--name <name>]
   omniwidget mcp [--help] [--version]
   omniwidget daemon [list-pending | approve <id> | revoke <id> | login <server> | logout <server> | logins | sync [pair | reset-token]]
   omniwidget register-claude [--apply] [--package] [--name <name>] [--data-dir <dir>] [--config <path>]
@@ -96,6 +99,12 @@ export const runCli = async (args: ReadonlyArray<string> = process.argv.slice(2)
     process.exit(0)
   }
   switch (sub) {
+    case "setup":
+      await runSetupCli(rest)
+      return
+    case "uninstall":
+      await runUninstallCli(rest)
+      return
     case "mcp":
       runMcp(rest)
       return

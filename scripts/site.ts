@@ -126,6 +126,29 @@ a{color:inherit;text-decoration-color:var(--coral);text-underline-offset:3px}
 .hero .stars{position:absolute;inset:0;background-image:radial-gradient(1.5px 1.5px at 12% 18%,#fff9 50%,#0000),radial-gradient(1px 1px at 33% 9%,#fff8 50%,#0000),radial-gradient(1.5px 1.5px at 58% 22%,#fffa 50%,#0000),radial-gradient(1px 1px at 76% 12%,#fff8 50%,#0000),radial-gradient(1.5px 1.5px at 91% 30%,#fff9 50%,#0000),radial-gradient(1px 1px at 22% 38%,#fff6 50%,#0000),radial-gradient(1px 1px at 68% 40%,#fff6 50%,#0000)}
 .hero svg.hills{position:absolute;left:0;right:0;bottom:0;width:100%;height:180px}
 .hero .wrap{position:relative}
+.nav{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:24px;flex-wrap:wrap}
+.nav-brand{display:inline-flex;align-items:center;gap:10px;text-decoration:none;font-weight:700;font-size:15px}
+.nav-ver{font-size:12px;font-weight:600;padding:3px 9px;border-radius:999px;background:#ffffff1f;border:1px solid #ffffff38;color:#f3f1f7}
+.nav-links{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.nav-links a{text-decoration:none;font-size:14px;font-weight:500;padding:8px 13px;border-radius:999px;color:#f3f1f7}
+.nav-links a:hover{background:#ffffff1a}
+.nav-links a.gh{display:inline-flex;align-items:center;gap:7px;background:#ffffff;color:var(--navy);font-weight:600}
+.nav-links a.gh:hover{background:var(--sky)}
+.ctas{display:flex;flex-wrap:wrap;gap:10px;margin:0 0 22px}
+.cta{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 18px;border-radius:999px;text-decoration:none;font-weight:600;font-size:15px;border:1px solid #ffffff55;background:#ffffff14;color:#f3f1f7}
+.cta.primary{background:var(--sky);color:var(--navy);border-color:var(--sky)}
+.cta:hover{filter:brightness(1.06)}
+.setup-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:20px;margin-top:20px;align-items:start}
+.setup-cmds{display:flex;flex-direction:column;gap:12px}
+.setup-cmds .pane header{font-size:14px}
+.setup-cmds .pane pre{font-size:13px;padding:12px 14px}
+.setup-links{display:flex;flex-wrap:wrap;gap:8px 16px;margin-top:16px;font-size:14.5px;font-weight:500}
+.term{background:#0b1220;color:#d6e0f0;border:1px solid #26324d;border-radius:14px;overflow:hidden}
+.term header{display:flex;align-items:center;gap:8px;padding:10px 14px;background:#111a2e;border-bottom:1px solid #26324d;font:500 13px ui-monospace,SFMono-Regular,Menlo,monospace;color:#93a4c3}
+.term pre{margin:0;background:transparent;color:#d6e0f0;font:12.5px/1.55 ui-monospace,SFMono-Regular,Menlo,monospace;padding:14px 16px;border-radius:0;overflow-x:auto}
+.term .prompt{color:var(--sky)}
+.term .ok{color:#7ee2a8}
+.term .dim{color:#8fa0bd}
 h1{font-size:clamp(40px,6vw,52px);line-height:1.05;font-weight:800;margin:0 0 12px;letter-spacing:-.02em}
 .lead{font-size:clamp(17px,2vw,20px);max-width:620px;margin:0 0 22px;color:#e3def0}
 .chips{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 28px}
@@ -183,8 +206,21 @@ footer p{margin:0 0 6px;max-width:70ch}
 <header class="hero band">
   <div class="stars"></div>
   <div class="wrap">
+    <nav class="nav" aria-label="Primary">
+      <a class="nav-brand" href="#setup"><span>omniwidget</span><span class="nav-ver">v0.1.0</span></a>
+      <div class="nav-links">
+        <a href="#setup">Setup</a>
+        <a href="#docs">Docs</a>
+        <a href="https://github.com/omniwidget/omniwidget/releases">Releases</a>
+        <a class="gh" href="https://github.com/omniwidget/omniwidget"><svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg><span>GitHub</span></a>
+      </div>
+    </nav>
     <h1>omniwidget</h1>
     <p class="lead">Write a widget once as semantic HTML, or ask Claude for one. It renders live in chat, then lands on your desktop as a native widget: macOS &amp; iOS widgets, Raycast, Windows. This one is running live in your browser: pick a city.</p>
+    <div class="ctas">
+      <a class="cta primary" href="#setup">Set up in 30s →</a>
+      <a class="cta" href="https://github.com/omniwidget/omniwidget">View on GitHub</a>
+    </div>
     <div class="chips" id="places" role="group" aria-label="City"></div>
     <div class="stage">
       <div class="slot" id="w-large"></div>
@@ -200,7 +236,51 @@ footer p{margin:0 0 6px;max-width:70ch}
 </header>
 
 <main>
-<section class="band"><div class="wrap">
+<section class="band" id="setup"><div class="wrap">
+  <h2>Set up in one command</h2>
+  <p><code>omniwidget setup</code> installs the <strong>omniwidget</strong> skill and registers the <strong>omniwidget</strong> MCP server in Claude Desktop, Claude Code, Codex, Cursor, OpenCode, Pi, and Antigravity without touching your other settings.</p>
+  <div class="setup-grid">
+    <div class="setup-cmds">
+      <div class="pane"><header>macOS companion + CLI + setup (Homebrew) <button class="copy" type="button" data-copy="cmd-brew">Copy</button></header><pre id="cmd-brew">brew install omniwidget/tap/omniwidget &amp;&amp; omniwidget setup</pre></div>
+      <div class="pane"><header>All agents via npm / bunx <button class="copy" type="button" data-copy="cmd-npx">Copy</button></header><pre id="cmd-npx">npx omniwidget@latest setup</pre></div>
+      <div class="pane"><header>macOS &amp; iOS WidgetKit from source <button class="copy" type="button" data-copy="cmd-src">Copy</button></header><pre id="cmd-src">git clone https://github.com/omniwidget/omniwidget.git &amp;&amp; cd omniwidget &amp;&amp; ./scripts/install.sh</pre></div>
+      <p class="setup-links">
+        <a href="https://github.com/omniwidget/omniwidget">GitHub (omniwidget/omniwidget)</a>
+        <a href="https://github.com/omniwidget/homebrew-tap">Homebrew tap</a>
+        <a href="https://github.com/omniwidget/omniwidget/releases">Releases (v0.1.0)</a>
+        <a href="#mcp">MCP guide</a>
+        <a href="#macos-widgets">macOS widgets</a>
+        <a href="#ios">iOS</a>
+      </p>
+    </div>
+    <div class="term">
+      <header>omniwidget setup</header>
+      <pre><span class="prompt">$</span> omniwidget setup
+omniwidget setup will:
+  1. Give Claude Code, Codex, Antigravity, Agents that read ~/.agents/skills
+     the omniwidget skill, so your agent knows how to write semantic HTML widgets
+     with live streaming previews.
+  2. Add the omniwidget MCP server to Claude Desktop.
+  3. Add the omniwidget MCP server to Claude Code.
+  4. Add the omniwidget MCP server to Codex.
+  5. Add the omniwidget MCP server to Cursor.
+  6. Add the omniwidget MCP server to OpenCode.
+  7. Add the omniwidget MCP server to Pi.
+  8. Add the omniwidget MCP server to Antigravity.
+Continue? [Y/n] y
+<span class="ok">Wrote Claude Code's skill in ~/.claude/skills</span>
+<span class="ok">Wrote Codex's skill in ~/.codex/skills</span>
+<span class="ok">Wrote Antigravity's skill in ~/.gemini/config/skills</span>
+<span class="ok">Wrote the skill in ~/.agents/skills, for agents that read it</span>
+<span class="ok">Added the omniwidget MCP server to Claude Desktop, Claude Code, Codex, Cursor, OpenCode, Pi and Antigravity.</span>
+<span class="dim">Left to do:
+- Restart your agents (or start a new session), then ask:
+  "Make me a weather and sunrise widget for my desktop."</span></pre>
+    </div>
+  </div>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap">
   <h2>One source, real native views</h2>
   <p>The same widget source, sent through the SwiftUI renderer and exported by SwiftUI's own <code>ImageRenderer</code>. No web view is involved: these are <code>HStack</code>s, <code>Text</code> and shapes.</p>
   <div class="renders">

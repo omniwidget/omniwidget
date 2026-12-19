@@ -19,6 +19,7 @@
     "render": "bun scripts/render.ts",
     "daemon": "bun packages/daemon/src/main.ts",
     "mcp": "bun packages/mcp/src/main.ts",
+    "setup": "bun scripts/setup.ts",
     "pack:npm": "bun scripts/pack-npm.ts"
   },
   "devDependencies": {

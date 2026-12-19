@@ -1,6 +1,6 @@
 #!/bin/sh
 # Builds standalone macOS arm64 release artifacts into dist/release/.
-#   ./scripts/package-macos.sh          tarball + SHA256SUMS.txt (widgetd, owrender, omniwidget-companion)
+#   ./scripts/package-macos.sh          tarball + SHA256SUMS.txt (omniwidget, omniwidget-mcp, widgetd, owrender, omniwidget-companion)
 #   ./scripts/package-macos.sh --dmg    also build Omniwidget.app and package a .dmg (requires apps/macos/Local.xcconfig)
 #   ./scripts/package-macos.sh --help   show options and notarization environment variables
 set -eu
@@ -20,8 +20,9 @@ usage() {
   cat <<EOF
 Usage: ./scripts/package-macos.sh [--dmg] [--help]
 
-Builds standalone macOS arm64 binaries (widgetd, owrender, omniwidget-companion)
-into ${release_dir}/${tarball} and ${release_dir}/SHA256SUMS.txt.
+Builds standalone macOS arm64 binaries (omniwidget, omniwidget-mcp, widgetd,
+owrender, omniwidget-companion) and share/omniwidget/preview.html into
+${release_dir}/${tarball} and ${release_dir}/SHA256SUMS.txt.
 
 Options:
   --dmg     Also build Omniwidget.app via apps/macos/build.sh and package a .dmg.
@@ -46,9 +47,27 @@ done
 rm -rf "$stage_dir"
 mkdir -p "$stage_dir/bin"
 
-echo "Building widgetd..."
+echo "Building omniwidget..."
 bun build --compile --no-compile-autoload-dotenv --no-compile-autoload-bunfig \
-  packages/daemon/src/main.ts --outfile "${stage_dir}/bin/widgetd"
+  packages/cli/src/main.ts --outfile "${stage_dir}/bin/omniwidget"
+
+echo "Building preview.html..."
+mkdir -p "${stage_dir}/share/omniwidget"
+bun -e 'import { Effect } from "effect"; import { buildPreview } from "./packages/mcp/src/Preview.ts"; await Bun.write(process.argv[1]!, await Effect.runPromise(buildPreview))' "${stage_dir}/share/omniwidget/preview.html"
+
+cat > "${stage_dir}/bin/widgetd" <<'EOF'
+#!/bin/sh
+dir="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+exec "$dir/omniwidget" daemon "$@"
+EOF
+chmod +x "${stage_dir}/bin/widgetd"
+
+cat > "${stage_dir}/bin/omniwidget-mcp" <<'EOF'
+#!/bin/sh
+dir="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+exec "$dir/omniwidget" mcp "$@"
+EOF
+chmod +x "${stage_dir}/bin/omniwidget-mcp"
 
 echo "Building owrender..."
 (cd apps/swift-render && swift build -c release)
