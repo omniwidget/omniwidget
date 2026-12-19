@@ -32,6 +32,11 @@ was to match a reference design exactly from one source, natively.
 - **Bun workspace resolution.** Scripts at the repo root need the workspace
   packages as root dependencies.
 
+> **Note:** This page records the original first-widget dogfood log. Widget-local
+> state/paging (`<ow-state>` / `SetState`), WidgetKit (macOS & iOS), Raycast,
+> and the companion app have all shipped since; Settings UI generation from
+> `config` Schema remains open.
+
 ## Still missing
 
 - **Paging** the "Next 2 weeks" list (the reference has ‹ › buttons). Needs a

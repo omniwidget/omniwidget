@@ -9,7 +9,7 @@ adapter around it.
 ```
                ┌─────────────── input adapters ───────────────┐
  widget source │ HTML dialect · MCP Apps · Adaptive Cards ·    │
- agent output  │ A2UI* · Übersicht* · Raycast import*          │
+ agent output  │ A2UI · Übersicht* · Raycast import*           │
                └──────────────────────┬───────────────────────┘
                                       ▼
                          IR  (packages/core/src/Ir.ts)

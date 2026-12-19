@@ -8,7 +8,7 @@ release; nothing marked planned exists yet. Each working adapter has its own pag
 | Protocol | Role | Status |
 |---|---|---|
 | **MCP Apps** (`ui://` resources, `text/html;profile=mcp-app`) | Agents create widgets through an MCP tool; the host shows a live preview that renders while the tool input is still streaming | **works** ([MCP server](mcp.md)); tested with the official ext-apps host code |
-| **A2UI** | Agent-streamed declarative UI JSON; maps closely onto the template level | v1, planned |
+| **A2UI** | Agent-streamed declarative UI JSON; maps closely onto the template level | **works** (`packages/a2ui`, [A2UI](a2ui.md)) |
 | **OpenAI Apps SDK** | Converging with MCP Apps; a thin shim | v2 |
 | **MCP-UI** | Older MCP UI resources (raw HTML, external URL, Remote DOM); import only | v2 |
 | **AG-UI** | Event stream for live agent state; useful as a data feed | later |
@@ -24,7 +24,8 @@ release; nothing marked planned exists yet. Each working adapter has its own pag
 | Raycast Widget API (List, Stats, Charts, Gauges, Status templates) | template | **works** ([Raycast](raycast.md)) |
 | Adaptive Cards (Windows Widgets, PWA manifest widgets, Teams, Outlook) | template | **works** ([Adaptive Cards](adaptive-cards.md)); schema-validated, not yet tried in those hosts |
 | Menu bar (SwiftBar/xbar text protocol) | text-level | v2 |
-| iOS WidgetKit, Android Glance | template + raster | later |
+| iOS WidgetKit (Home & Lock Screen, Mac LAN sync + on-device JSC) | template + raster | **works** (`apps/ios`, [iOS](ios.md)) |
+| Android Glance | template + raster | later |
 | TRMNL (e-ink), Home Assistant cards, Slack Block Kit | mostly raster | later |
 
 ## Input formats
@@ -43,8 +44,7 @@ release; nothing marked planned exists yet. Each working adapter has its own pag
 `<dataDir>/mcp.json` becomes a widget data source), declared in a widget's HTML
 with `<ow-data>`; shell and MCP sources need the user's approval. See
 [data sources](data-sources.md). TypeScript widgets can also load anything in
-their own `load` Effect. **Later:** SSE/WebSocket push, Shortcuts/AppleScript,
-OAuth for remote MCP servers.
+their own `load` Effect. **Later:** SSE/WebSocket push, Shortcuts/AppleScript.
 
 ## Notes on specific surfaces
 

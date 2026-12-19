@@ -219,16 +219,14 @@ same rules as every other surface:
 
 **Claude's URL scheme.** `/Applications/Claude.app/Contents/Info.plist` registers
 `claude:` (and an MSAL auth scheme). In the app's main-process bundle
-(`.vite/build/index.chunk-*.js`, function handling `open-url`) the handler
-switches on the URL host: for `claude://claude.ai/new` it reads `q`
+(`.vite/build/index.chunk-*.js`, function handling `open-url`) `open-url` handler switches on the URL host: for `claude://claude.ai/new` it reads `q`
 (truncated to a max length) and loads `https://claude.ai/new?q=…` in the main
 window — the composer prefill; `surface=cowork|chat` and `composer=mini` are
 also read. `claude://cowork/new?q=…` and `claude://code/new?q=…` (or `prompt=`)
 exist for Cowork and Claude Code. Deep links can be disabled by enterprise
 policy (`disableDeepLinks`). Because a prefill parameter exists, Prompt is a
 plain `Link` — no App Intent and no round trip through Omniwidget.app, so it
-works while the app isn't running. (The fallback the brief described — copy
-to the pasteboard and open Claude from the host app — isn't needed.)
+works while the app isn't running.
 
 ## Build
 
@@ -352,7 +350,7 @@ widgets.
 What got it listed on the first machine, in order (which step mattered isn't
 known):
 
-1. One registered copy. Xcode build folders and old worktrees register their
+1. One registered copy. Xcode build folders and old build directories register their
    own Omniwidget.app with the same bundle ids. `./build.sh install`
    unregisters its build output and registers the installed app (in
    `/Applications` if a copy is there, else `~/Applications`); check with

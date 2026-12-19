@@ -196,7 +196,8 @@ WidgetView(doc, hosted: true, state: loadState(instance, family))
 
 Interactive widgets need macOS 14 / iOS 17. Keep the state keyed by instance
 and normalize it on load (`WidgetState.normalize`), since a refresh can change
-the IR under it. The iOS extension doesn't have state buttons yet.
+the IR under it. Both the macOS and iOS extensions wire `SetState` buttons
+through `SetWidgetStateIntent`.
 
 ## Rasterizing (fidelity level 3)
 
