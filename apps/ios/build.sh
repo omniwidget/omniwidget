@@ -13,7 +13,7 @@ bun engine/build.ts build/omniwidget-engine.js
 xcodegen generate --quiet
 bundle_id=dev.omniwidget.ios
 if [ -f Local.xcconfig ]; then
-  cfg_id=$(grep -E "^[[:space:]]*OMNIWIDGET_BUNDLE_ID[[:space:]]*=" Local.xcconfig 2>/dev/null \
+  cfg_id=$((grep -E "^[[:space:]]*OMNIWIDGET_BUNDLE_ID[[:space:]]*=" Local.xcconfig 2>/dev/null || true) \
     | tail -n 1 \
     | sed -E "s|^[^=]*=[[:space:]]*||; s|[[:space:]]*//.*$||; s|[[:space:]]+$||")
   [ -n "$cfg_id" ] && bundle_id="$cfg_id"

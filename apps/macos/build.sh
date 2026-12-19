@@ -9,7 +9,7 @@ set -o pipefail
 cd "$(dirname "$0")"
 [ -f Local.xcconfig ] || { echo "copy Local.xcconfig.example to Local.xcconfig and set DEVELOPMENT_TEAM" >&2; exit 1; }
 xcconfig_val() {
-  grep -E "^[[:space:]]*$1[[:space:]]*=" Local.xcconfig 2>/dev/null \
+  (grep -E "^[[:space:]]*$1[[:space:]]*=" Local.xcconfig 2>/dev/null || true) \
     | tail -n 1 \
     | sed -E "s|^[^=]*=[[:space:]]*||; s|[[:space:]]*//.*$||; s|[[:space:]]+$||"
 }
@@ -17,7 +17,7 @@ bundle_id=$(xcconfig_val OMNIWIDGET_BUNDLE_ID)
 [ -n "$bundle_id" ] || bundle_id=dev.omniwidget.app
 widgets_bundle_id=$(xcconfig_val OMNIWIDGET_WIDGETS_BUNDLE_ID)
 [ -n "$widgets_bundle_id" ] || widgets_bundle_id="${bundle_id}.widgets"
-widgets_bundle_id=$(printf '%s' "$widgets_bundle_id" | sed "s|\\$(OMNIWIDGET_BUNDLE_ID)|$bundle_id|g")
+widgets_bundle_id=$(printf '%s' "$widgets_bundle_id" | sed "s|\$(OMNIWIDGET_BUNDLE_ID)|$bundle_id|g")
 xcodegen generate --quiet
 xcodebuild -project Omniwidget.xcodeproj -scheme Omniwidget -configuration Release \
   -derivedDataPath build/DerivedData -destination 'platform=macOS' build | tail -n 5

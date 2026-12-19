@@ -254,14 +254,14 @@ footer p{margin:0 0 6px;max-width:70ch}
 </html>`
 
 const leftoverMd = [...sections.matchAll(/href="([^"]*\.md(?:#[^"]*)?)"/g)]
-  .map((m) => m[1])
+  .map((m) => m[1]!)
   .filter((h) => !/^https?:\/\//.test(h))
 if (leftoverMd.length > 0) {
   throw new Error(`Broken .md links in docs: ${[...new Set(leftoverMd)].join(", ")}`)
 }
-const pageIds = new Set([...page.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]))
+const pageIds = new Set([...page.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]!))
 const brokenAnchors = [...page.matchAll(/href="#([^"]+)"/g)]
-  .map((m) => m[1])
+  .map((m) => m[1]!)
   .filter((anchor) => !pageIds.has(anchor))
 if (brokenAnchors.length > 0) {
   throw new Error(`Broken #anchor links in site: ${[...new Set(brokenAnchors)].join(", ")}`)

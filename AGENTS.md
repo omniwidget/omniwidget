@@ -34,4 +34,4 @@ omniwidget turns one widget source into native widgets across surfaces through a
 - **Effect**: This repository uses Effect 4. Before writing Effect code, read `node_modules/effect/AGENTS.md` completely and follow its links as needed. Search `node_modules/effect/src` for APIs not covered there.
 - **Changing the IR**: Follow "Changing the IR" in `docs/ir.md` (update `Ir.ts`, `HtmlDialect.ts`, both renderers, `apps/swift-render/Sources/OmniWidgetUI/IR.swift`, and docs).
 - **Docs are the source of truth for the site**: Edit `docs/*.md` and `README.md`, then run `bun run site`.
-- **Isolated workspaces**: Do not use `git worktree`. Use `rift` (`/Users/af/.local/bin/rift`) copy-on-write workspaces (`rift create --name <task> .`), configured in `.rift.toml`.
+- **Isolated workspaces**: Do not use `git worktree`. Use `rift` copy-on-write workspaces (`rift create --name <task> .`), configured in `.rift.toml`.
