@@ -15,12 +15,19 @@
  * `<config>.<timestamp>.bak` first, and only `mcpServers.<name>` changes;
  * every other key is kept. Restart Claude Desktop afterwards.
  */
+import { existsSync } from "node:fs"
 import { copyFile, mkdir } from "node:fs/promises"
 import { homedir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { parseArgs } from "node:util"
 
-export const DEFAULT_CONFIG = join(homedir(), "Library", "Application Support", "Claude", "claude_desktop_config.json")
+export const defaultConfigPath = (platform: string = process.platform): string => {
+  if (platform === "darwin") return join(homedir(), "Library", "Application Support", "Claude", "claude_desktop_config.json")
+  if (platform === "win32") return join(process.env.APPDATA ?? join(homedir(), "AppData", "Roaming"), "Claude", "claude_desktop_config.json")
+  return join(process.env.XDG_CONFIG_HOME ?? join(homedir(), ".config"), "Claude", "claude_desktop_config.json")
+}
+
+export const DEFAULT_CONFIG = defaultConfigPath()
 export const MAIN = resolve(import.meta.dir, "..", "packages", "mcp", "src", "main.ts")
 
 export interface Entry {
@@ -29,12 +36,24 @@ export interface Entry {
   readonly env?: Readonly<Record<string, string>>
 }
 
-/** The `mcpServers` entry: absolute bun (Claude Desktop doesn't inherit the shell's PATH) and main.ts. */
-export const entry = (options: { readonly bun: string; readonly dataDir?: string | undefined }): Entry => ({
-  command: options.bun,
-  args: [MAIN],
-  ...(options.dataDir ? { env: { OMNIWIDGET_DATA_DIR: options.dataDir } } : {})
-})
+/** The `mcpServers` entry: absolute bun (Claude Desktop doesn't inherit the shell's PATH) and main.ts, or bunx for packaged installs. */
+export const entry = (options: {
+  readonly bun: string
+  readonly dataDir?: string | undefined
+  readonly package?: boolean | undefined
+  readonly bunx?: string | undefined
+}): Entry =>
+  options.package
+    ? {
+        command: options.bunx ?? "bunx",
+        args: ["omniwidget", "mcp"],
+        ...(options.dataDir ? { env: { OMNIWIDGET_DATA_DIR: options.dataDir } } : {})
+      }
+    : {
+        command: options.bun,
+        args: [MAIN],
+        ...(options.dataDir ? { env: { OMNIWIDGET_DATA_DIR: options.dataDir } } : {})
+      }
 
 const shellQuote = (s: string) => (/^[\w@%+=:,./-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`)
 
@@ -81,23 +100,32 @@ export const apply = async (path: string, name: string, e: Entry, now = new Date
   return backup
 }
 
-if (import.meta.main) {
+export const runRegisterClaude = async (args: ReadonlyArray<string> = Bun.argv.slice(2)): Promise<void> => {
   const { values } = parseArgs({
-    args: Bun.argv.slice(2),
+    args: [...args],
     options: {
       apply: { type: "boolean", default: false },
       name: { type: "string", default: "omniwidget" },
       "data-dir": { type: "string" },
       config: { type: "string", default: DEFAULT_CONFIG },
+      package: { type: "boolean", default: false },
       help: { type: "boolean", short: "h", default: false }
     }
   })
   if (values.help) {
-    console.log("usage: bun scripts/register-claude.ts [--apply] [--name <name>] [--data-dir <dir>] [--config <path>]")
+    console.log("usage: omniwidget register-claude [--apply] [--package] [--name <name>] [--data-dir <dir>] [--config <path>]")
     process.exit(0)
   }
   const dataDir = values["data-dir"] ?? process.env.OMNIWIDGET_DATA_DIR
-  const e = entry({ bun: process.execPath, dataDir: dataDir ? resolve(dataDir) : undefined })
+  const usePackage = values.package || !existsSync(MAIN)
+  const siblingBunx = join(dirname(process.execPath), "bunx")
+  const bunx = existsSync(siblingBunx) ? siblingBunx : (Bun.which("bunx") ?? "bunx")
+  const e = entry({
+    bun: process.execPath,
+    dataDir: dataDir ? resolve(dataDir) : undefined,
+    package: usePackage,
+    bunx
+  })
   const name = values.name
 
   console.log(`Claude Desktop — add this to "mcpServers" in ${values.config}:\n`)
@@ -112,3 +140,5 @@ if (import.meta.main) {
     console.log(`Nothing was changed. Run with --apply to merge it into ${values.config} (a backup is made first).`)
   }
 }
+
+if (import.meta.main) await runRegisterClaude()

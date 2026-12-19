@@ -37,6 +37,7 @@ import {
   type StoredOAuthTokens
 } from "@modelcontextprotocol/client"
 import { Clock, Context, Deferred, Duration, Effect, Layer, Option, Ref, Schema, Semaphore } from "effect"
+import { VERSION } from "@omniwidget/core"
 
 export const KEYCHAIN_SERVICE = "dev.omniwidget.mcp"
 
@@ -435,7 +436,7 @@ export class McpAuth extends Context.Service<McpAuth, {
               jsonrpc: "2.0",
               id: 0,
               method: "initialize",
-              params: { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "omniwidget", version: "0.1.0" } }
+              params: { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "omniwidget", version: VERSION } }
             })
           })
           await response.body?.cancel()

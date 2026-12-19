@@ -7,11 +7,12 @@ import { McpProtocol, McpSchema, McpServer } from "effect/ai"
 import { BunFileSystem, BunStdio } from "@effect/platform-bun"
 import { Files, readSettings, type ResolvedSettings } from "@omniwidget/daemon"
 import { Preview, PREVIEW_MIME_TYPE, PREVIEW_URI } from "./Preview.ts"
+import { VERSION as CORE_VERSION } from "@omniwidget/core"
 import { ToolDeps, WidgetToolkit, WidgetToolkitLayer } from "./Tools.ts"
 import { DataDir, WidgetStore } from "./Widgets.ts"
 
 export const NAME = "omniwidget"
-export const VERSION = "0.1.0"
+export const VERSION = CORE_VERSION
 
 export const INSTRUCTIONS =
   "omniwidget turns semantic HTML into native widgets (macOS WidgetKit, Raycast, the desktop companion app, chat previews). " +

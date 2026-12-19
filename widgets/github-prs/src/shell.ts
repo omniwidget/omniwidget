@@ -16,10 +16,21 @@ export const run = (adapter: string, command: string, args: ReadonlyArray<string
       handle.exitCode
     ], { concurrency: "unbounded" })
     if (code !== 0) {
-      return yield* new Adapters.AdapterError({ adapter, message: `${command} exited with ${code}: ${stderr.trim().slice(0, 200)}` })
+      const detail = stderr.trim().slice(0, 200)
+      const message = command === "gh" && /gh auth login|not logged in|authentication/i.test(detail)
+        ? `Run 'gh auth login' to authenticate GitHub CLI (${detail})`
+        : `${command} exited with ${code}: ${detail}`
+      return yield* new Adapters.AdapterError({ adapter, message })
     }
     return stdout
   }).pipe(
     Effect.scoped,
-    Effect.catchTag("PlatformError", (cause) => Effect.fail(new Adapters.AdapterError({ adapter, message: `Could not run ${command}`, cause })))
+    Effect.catchTag("PlatformError", (cause) => {
+      const isNotFound = (cause as { readonly reason?: { readonly _tag?: string } }).reason?._tag === "NotFound" ||
+        String(cause).includes("ENOENT")
+      const message = command === "gh" && isNotFound
+        ? "GitHub CLI (gh) not found — install gh and run 'gh auth login'"
+        : `Could not run ${command}`
+      return Effect.fail(new Adapters.AdapterError({ adapter, message, cause }))
+    })
   )

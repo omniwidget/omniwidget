@@ -11,8 +11,11 @@
  * `shell` and `mcp` ones only once the user approved them (this server can
  * read approvals but never grant them).
  */
+import { existsSync } from "node:fs"
 import { fileURLToPath } from "node:url"
+import * as BunServices from "@effect/platform-bun/BunServices"
 import { Duration, Effect, Layer, Option, Schema } from "effect"
+import { FetchHttpClient } from "effect/http"
 import { Prompt, Tool, Toolkit } from "effect/ai"
 import { Declarative, Ir, Platform, Source } from "@omniwidget/core"
 import {
@@ -51,8 +54,14 @@ const modelOnly = { ui: { visibility: ["model"] } }
 
 /** How the user approves (printed for agents to relay). */
 export const DAEMON_MAIN = fileURLToPath(new URL("../../daemon/src/main.ts", import.meta.url))
-export const approveCommand = (id: string) => `bun ${DAEMON_MAIN} approve ${id}`
-export const loginCommand = (server: string) => `bun ${DAEMON_MAIN} login ${server}`
+const daemonCmdPrefix = (): string =>
+  process.env.OMNIWIDGET_CLI_CMD
+    ? `${process.env.OMNIWIDGET_CLI_CMD} daemon`
+    : existsSync(DAEMON_MAIN)
+    ? `bun ${DAEMON_MAIN}`
+    : "bunx omniwidget daemon"
+export const approveCommand = (id: string) => `${daemonCmdPrefix()} approve ${id}`
+export const loginCommand = (server: string) => `${daemonCmdPrefix()} login ${server}`
 
 /** How long create/update wait for the first real load before falling back to samples. */
 export const FIRST_LOAD_TIMEOUT = Duration.seconds(8)
@@ -478,11 +487,13 @@ export const WidgetToolkitLayer = WidgetToolkit.toLayer(Effect.gen(function*() {
   })
 }))
 
+const staticPlatform = Layer.merge(BunServices.layer, FetchHttpClient.layer)
+
 /** What the toolkit needs besides the store: the daemon's files, the MCP data provider and a platform. */
 export const ToolDeps = Layer.mergeAll(
   Files.layer,
   Layer.unwrap(Effect.gen(function*() {
     return McpServers.layerAt(yield* DataDir)
-  })).pipe(Layer.provide(Layer.merge(Files.layer, Platform.layer))),
-  Platform.layer
+  })).pipe(Layer.provide(Layer.merge(Files.layer, staticPlatform))),
+  staticPlatform
 )

@@ -28,7 +28,7 @@ import { Context, Data, Duration, Effect, Exit, Layer, Option, RcMap, Schema, Sc
 import { McpClient, McpClientError, McpProtocol } from "effect/ai"
 import { HttpClient, HttpClientRequest } from "effect/http"
 import { ChildProcess, type ChildProcessSpawner } from "effect/process"
-import { Adapters, Declarative } from "@omniwidget/core"
+import { Adapters, Declarative, VERSION } from "@omniwidget/core"
 import { Files } from "./Files.ts"
 import { McpAuth, OAuthSettings, TokenStore } from "./OAuth.ts"
 
@@ -56,7 +56,7 @@ export const mcpConfigPath = (dataDir: string) => join(dataDir, "mcp.json")
 /** Newest first; older servers answer `initialize` with an older version. */
 const PROTOCOLS = [McpProtocol.v2025_11_25, McpProtocol.v2025_06_18, McpProtocol.v2025_03_26] as const
 
-const CLIENT = { name: "omniwidget", version: "0.1.0", timeout: Duration.seconds(30) }
+const CLIENT = { name: "omniwidget", version: VERSION, timeout: Duration.seconds(30) }
 
 /** Tool result → JSON (structuredContent, else text parsed as JSON, else the text). */
 export const resultToJson = (result: {

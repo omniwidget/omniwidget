@@ -53,6 +53,14 @@ export const page = (js: string) => `<!DOCTYPE html>
 /** Bundles the browser entry with Bun.build and wraps it in the page. */
 export const buildPreview: Effect.Effect<string, PreviewBuildError> = Effect.tryPromise({
   try: async () => {
+    const prebuiltPath = process.env.OMNIWIDGET_PREVIEW_HTML_PATH
+    if (prebuiltPath) {
+      const file = Bun.file(prebuiltPath)
+      if (await file.exists()) return await file.text()
+    }
+    const localPrebuilt = Bun.file(new URL("./preview.html", import.meta.url))
+    if (await localPrebuilt.exists()) return await localPrebuilt.text()
+
     const result = await Bun.build({
       entrypoints: [new URL("./preview/app.ts", import.meta.url).pathname],
       target: "browser",

@@ -41,7 +41,9 @@ import { type AnySource, Sources } from "./Registry.ts"
 export const DEFAULT_REFRESH = 300
 
 export class DataDir extends Context.Service<DataDir, string>()("@omniwidget/daemon/DataDir") {
-  static readonly defaultPath = join(homedir(), "Library", "Application Support", "omniwidget")
+  static readonly defaultPath = process.platform === "darwin"
+    ? join(homedir(), "Library", "Application Support", "omniwidget")
+    : join(process.env.XDG_DATA_HOME || join(homedir(), ".local", "share"), "omniwidget")
   /** `OMNIWIDGET_DATA_DIR`, else `~/Library/Application Support/omniwidget`. */
   static readonly layer = Layer.effect(
     DataDir,

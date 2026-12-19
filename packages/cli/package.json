@@ -1,0 +1,25 @@
+{
+  "name": "@omniwidget/cli",
+  "version": "0.1.0",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/agustif/omniwidget.git"
+  },
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/main.ts"
+  },
+  "bin": {
+    "omniwidget": "./src/main.ts"
+  },
+  "dependencies": {
+    "@effect/platform-bun": "4.2.1",
+    "@omniwidget/core": "workspace:*",
+    "@omniwidget/daemon": "workspace:*",
+    "@omniwidget/mcp": "workspace:*",
+    "@omniwidget/web": "workspace:*",
+    "@omniwidget/widgets": "workspace:*"
+  }
+}

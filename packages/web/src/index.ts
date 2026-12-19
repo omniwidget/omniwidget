@@ -3,6 +3,9 @@
  * (MCP Apps), the companion app's web tiles, and docs.
  */
 import { Effect } from "effect"
+import renderHtml from "dom-serializer"
+import { type ChildNode, isTag } from "domhandler"
+import { parseDocument } from "htmlparser2"
 import { Adapters, type Ir, State } from "@omniwidget/core"
 
 /** Point sizes for each widget size, matching macOS widget proportions. */
@@ -13,6 +16,37 @@ export const SIZES: Record<Ir.Size, { readonly width: number; readonly height: n
   wide: { width: 540, height: 170 }
 }
 
+const DANGEROUS_ELEMENTS = new Set(["script", "iframe", "object", "embed", "applet", "base", "meta", "link"])
+const URL_ATTRS = new Set(["href", "xlink:href", "src", "action", "formaction"])
+
+const isUnsafeUrlAttr = (value: string): boolean => {
+  const normalized = value.replace(/[\u0000-\u0020]+/g, "").toLowerCase()
+  return normalized.startsWith("javascript:") || normalized.startsWith("vbscript:") || normalized.startsWith("data:text/html")
+}
+
+const sanitizeNodes = (nodes: Array<ChildNode>): Array<ChildNode> => {
+  const kept: Array<ChildNode> = []
+  for (const child of nodes) {
+    if (isTag(child)) {
+      if (DANGEROUS_ELEMENTS.has(child.name.toLowerCase())) continue
+      for (const attr of Object.keys(child.attribs)) {
+        const lower = attr.toLowerCase()
+        if (lower.startsWith("on") || lower === "srcdoc" || (URL_ATTRS.has(lower) && isUnsafeUrlAttr(child.attribs[attr] ?? ""))) {
+          delete child.attribs[attr]
+        }
+      }
+      child.children = sanitizeNodes(child.children)
+    }
+    kept.push(child)
+  }
+  return kept
+}
+
+export const sanitizeRawHtml = (html: string): string => {
+  const doc = parseDocument(html)
+  doc.children = sanitizeNodes(doc.children)
+  return renderHtml(doc)
+}
 const esc = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;")
 const pct = (f: number) => `${(f * 100).toFixed(2)}%`
@@ -323,7 +357,7 @@ const node = (n: Ir.Node, s?: StateCtx): string => {
         `<div class="ow-range-span ow-${s.emphasis}" style="left:${pct(s.from)};width:${pct(Math.max(0, s.to - s.from))}"></div>`
       ).join("")}</div></div>${n.labels?.length ? `<div class="ow-range-labels">${n.labels.map((l) => `<span style="left:${pct(l.at)}">${esc(l.text)}</span>`).join("")}</div>` : ""}</div>`
     case "Html":
-      return `<div class="ow-html">${n.html}</div>`
+      return `<div class="ow-html">${sanitizeRawHtml(n.html)}</div>`
     case "Vector":
       return vector(n)
     case "Raster":

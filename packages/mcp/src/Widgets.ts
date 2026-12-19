@@ -8,7 +8,7 @@
  * The HTML may be a declarative template (`<ow-data>` + `{{…}}`); the stored
  * IR is then the template rendered with its sample data.
  */
-import { Config, Context, Effect, FileSystem, Layer, Ref, Schema } from "effect"
+import { Config, Context, Effect, FileSystem, Layer, Option, Ref, Schema } from "effect"
 import { Declarative, Ir, Svg } from "@omniwidget/core"
 import { DataDir as DaemonDataDir, libraryDir } from "@omniwidget/daemon"
 import { join } from "node:path"
@@ -201,40 +201,86 @@ export class WidgetStore extends Context.Service<WidgetStore, {
 
       yield* fs.makeDirectory(dataDir, { recursive: true }).pipe(Effect.mapError(ioError(`create ${dataDir}`)))
 
-      const loaded = new Map<string, StoredWidget>()
-      for (const name of yield* fs.readDirectory(dataDir).pipe(Effect.mapError(ioError(`read ${dataDir}`)))) {
-        if (!name.endsWith(".json")) continue
-        const stored = yield* fs.readFileString(join(dataDir, name)).pipe(
-          Effect.flatMap(decodeStored),
-          Effect.tapError((e) => Effect.logWarning(`Skipping ${name}: ${e.message}`)),
-          Effect.option
-        )
-        if (stored._tag === "Some") loaded.set(stored.value.id, stored.value)
-      }
+      const legacy = new Set<string>()
+      const initial = new Map<string, StoredWidget>()
       // Before the shared data dir, OMNIWIDGET_DATA_DIR named the widgets folder itself: pick those up
       // (they move into widgets/ the next time they're saved; instances.json and friends don't decode).
-      const legacy = new Set<string>()
       for (const name of yield* fs.readDirectory(root).pipe(Effect.orElseSucceed(() => []))) {
         if (!name.endsWith(".json")) continue
         const stored = yield* fs.readFileString(join(root, name)).pipe(Effect.flatMap(decodeStored), Effect.option)
-        if (stored._tag === "Some" && !loaded.has(stored.value.id)) {
-          loaded.set(stored.value.id, stored.value)
+        if (stored._tag === "Some") {
+          initial.set(stored.value.id, stored.value)
           legacy.add(stored.value.id)
         }
       }
-      const widgets = yield* Ref.make(loaded)
+      const widgets = yield* Ref.make(initial)
+      const fileMeta = new Map<string, { readonly id: string; readonly mtimeMs: number; readonly size: bigint }>()
+
+      const syncFromDisk = Effect.fnUntraced(function*() {
+        const current = yield* Ref.get(widgets)
+        const next = new Map<string, StoredWidget>()
+        const nextMeta = new Map<string, { readonly id: string; readonly mtimeMs: number; readonly size: bigint }>()
+        for (const name of yield* fs.readDirectory(dataDir).pipe(
+          Effect.tapError((e) => Effect.logWarning(`Could not read ${dataDir}: ${e.message}`)),
+          Effect.orElseSucceed(() => [] as ReadonlyArray<string>)
+        )) {
+          if (!name.endsWith(".json")) continue
+          const path = join(dataDir, name)
+          const stat = yield* fs.stat(path).pipe(Effect.option)
+          if (stat._tag === "None") continue
+          const mtimeMs = Option.isSome(stat.value.mtime) ? stat.value.mtime.value.getTime() : -1
+          const size = stat.value.size
+          const prevMeta = fileMeta.get(name)
+          const cached = prevMeta ? current.get(prevMeta.id) : undefined
+          if (prevMeta && cached && mtimeMs !== -1 && prevMeta.mtimeMs === mtimeMs && prevMeta.size === size) {
+            next.set(cached.id, cached)
+            nextMeta.set(name, prevMeta)
+            legacy.delete(cached.id)
+            continue
+          }
+          const stored = yield* fs.readFileString(path).pipe(
+            Effect.flatMap(decodeStored),
+            Effect.tapError((e) => Effect.logWarning(`Skipping ${name}: ${e.message}`)),
+            Effect.option
+          )
+          if (stored._tag === "Some") {
+            next.set(stored.value.id, stored.value)
+            nextMeta.set(name, { id: stored.value.id, mtimeMs, size })
+            legacy.delete(stored.value.id)
+          }
+        }
+        for (const id of legacy) {
+          if (!next.has(id)) {
+            const kept = current.get(id)
+            if (kept) next.set(id, kept)
+          }
+        }
+        fileMeta.clear()
+        for (const [k, v] of nextMeta) fileMeta.set(k, v)
+        yield* Ref.set(widgets, next)
+      })
+
+      yield* syncFromDisk()
 
       const save = Effect.fnUntraced(function*(stored: StoredWidget) {
         const json = yield* encodeStored(stored).pipe(Effect.mapError(ioError("encode the widget")))
-        const tmp = `${fileOf(stored.id)}.tmp`
+        const tmp = `${fileOf(stored.id)}.${process.pid}.${crypto.randomUUID().slice(0, 8)}.tmp`
         yield* fs.writeFileString(tmp, json).pipe(Effect.mapError(ioError(`write ${tmp}`)))
         yield* fs.rename(tmp, fileOf(stored.id)).pipe(Effect.mapError(ioError(`write ${fileOf(stored.id)}`)))
         if (legacy.delete(stored.id)) yield* fs.remove(join(root, `${stored.id}.json`), { force: true }).pipe(Effect.ignore)
+        const stat = yield* fs.stat(fileOf(stored.id)).pipe(Effect.option)
+        if (stat._tag === "Some") {
+          const mtimeMs = Option.isSome(stat.value.mtime) ? stat.value.mtime.value.getTime() : -1
+          fileMeta.set(`${stored.id}.json`, { id: stored.id, mtimeMs, size: stat.value.size })
+        } else {
+          fileMeta.delete(`${stored.id}.json`)
+        }
         yield* Ref.update(widgets, (m) => new Map(m).set(stored.id, stored))
         return stored
       })
 
       const get = Effect.fnUntraced(function*(id: string) {
+        yield* syncFromDisk()
         const stored = (yield* Ref.get(widgets)).get(id)
         if (stored === undefined) {
           return yield* new WidgetError({ message: `No widget with id "${id}". Call list_widgets to see the ids.` })
@@ -247,6 +293,7 @@ export class WidgetStore extends Context.Service<WidgetStore, {
       return WidgetStore.of({
         dataDir: root,
         create: Effect.fnUntraced(function*({ title, size, html }) {
+          yield* syncFromDisk()
           const existing = yield* Ref.get(widgets)
           let id = `${slug(title)}-${yield* randomSuffix}`
           while (existing.has(id)) id = `${slug(title)}-${yield* randomSuffix}`
@@ -264,12 +311,14 @@ export class WidgetStore extends Context.Service<WidgetStore, {
           return yield* save(new StoredWidget({ ...prev, html: html ?? prev.html, updatedAt: yield* now, widget }))
         }),
         get,
-        list: Ref.get(widgets).pipe(
+        list: syncFromDisk().pipe(
+          Effect.andThen(Ref.get(widgets)),
           Effect.map((m) => [...m.values()].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)))
         ),
         remove: Effect.fnUntraced(function*(id: string) {
           yield* get(id)
           yield* fs.remove(fileOf(id), { force: true }).pipe(Effect.mapError(ioError(`delete ${fileOf(id)}`)))
+          fileMeta.delete(`${id}.json`)
           if (legacy.delete(id)) yield* fs.remove(join(root, `${id}.json`), { force: true }).pipe(Effect.ignore)
           yield* Ref.update(widgets, (m) => {
             const next = new Map(m)

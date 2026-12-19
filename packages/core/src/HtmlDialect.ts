@@ -106,6 +106,27 @@ export const parseCondition = (raw: string): Condition | undefined => {
   return undefined
 }
 
+const hasControlChars = (s: string) => /[\u0000-\u001f]/.test(s)
+
+const validateUrl = (raw: string, protocols: ReadonlySet<string>): string | undefined => {
+  const u = raw.trim()
+  if (!u || hasControlChars(u)) return undefined
+  try {
+    const parsed = new URL(u)
+    if (!protocols.has(parsed.protocol)) return undefined
+    if ((parsed.protocol === "http:" || parsed.protocol === "https:") && !parsed.host) return undefined
+    return u
+  } catch {
+    return undefined
+  }
+}
+
+export const safeActionUrl = (raw: string): string | undefined =>
+  validateUrl(raw, new Set(["http:", "https:", "mailto:"]))
+
+export const safeImageUrl = (raw: string): string | undefined =>
+  validateUrl(raw, new Set(["http:", "https:"]))
+
 const action = (el: Element): Action | undefined => {
   const a = el.attribs
   if (a["data-set"]) {
@@ -114,7 +135,8 @@ const action = (el: Element): Action | undefined => {
   }
   if (a["data-prompt"]) return { _tag: "Prompt", text: a["data-prompt"] }
   if (a["data-run"]) return { _tag: "Run", command: a["data-run"] }
-  const url = a["data-href"] ?? a.href
+  const rawUrl = a["data-href"] ?? a.href
+  const url = rawUrl !== undefined ? safeActionUrl(rawUrl) : undefined
   return url ? { _tag: "OpenUrl", url } : undefined
 }
 
@@ -236,8 +258,10 @@ const nodesOf = (node: ChildNode): ReadonlyArray<Node> => {
     }
     case "mark":
       return [{ _tag: "Badge", label: clean(text(el)), ...tone(el) }]
-    case "img":
-      return el.attribs.src ? [{ _tag: "Image", src: el.attribs.src, ...(el.attribs.alt ? { alt: el.attribs.alt } : {}) }] : []
+    case "img": {
+      const src = el.attribs.src !== undefined ? safeImageUrl(el.attribs.src) : undefined
+      return src ? [{ _tag: "Image", src, ...(el.attribs.alt ? { alt: el.attribs.alt } : {}) }] : []
+    }
     case "meter":
     case "progress": {
       const label = el.attribs["aria-label"] ?? el.attribs.title

@@ -14,13 +14,13 @@
  * host's sandbox proxy) in `test/official-host.test.ts`.
  */
 import { Schema } from "effect"
-import { Declarative, Ir } from "@omniwidget/core"
+import { Declarative, Ir, VERSION } from "@omniwidget/core"
 import { render } from "@omniwidget/web"
 import { toPng } from "html-to-image"
 import { summarize } from "./summary.ts"
 
 const PROTOCOL_VERSION = "2026-01-26"
-const APP_INFO = { name: "omniwidget-preview", version: "0.1.0" }
+const APP_INFO = { name: "omniwidget-preview", version: VERSION }
 
 // ---------------------------------------------------------------------------
 // Messages we read from the host, decoded rather than trusted.

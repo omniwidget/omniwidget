@@ -4,7 +4,7 @@ import { McpTest } from "effect/ai"
 import { BunFileSystem } from "@effect/platform-bun"
 import { Declarative, HtmlDialect, Ir } from "@omniwidget/core"
 import { McpSchema } from "effect/ai"
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs"
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { DATA_EXAMPLE, ELEMENTS, EXAMPLES, guide, TOPICS } from "../src/Guide.ts"
@@ -171,6 +171,44 @@ describe("tools", () => {
         const traversal = yield* c.callTool({ name: "get_widget", arguments: { id: "../../etc/passwd" } })
         expect(traversal.isError).toBe(true)
         expect(textOf(traversal)).toContain("Invalid parameters")
+      })
+    )
+  })
+
+  test("syncs external file creation, modification, and deletion in widgets/", async () => {
+    const extId = "ext-sync-1"
+    const extPath = join(dataDir, "widgets", `${extId}.json`)
+    const makeStored = (title: string) => ({
+      id: extId,
+      html: `<ow-widget title="${title}"><p>${title}</p></ow-widget>`,
+      createdAt: "2026-12-19T00:00:00.000Z",
+      updatedAt: "2026-12-19T00:00:00.000Z",
+      widget: HtmlDialect.parse(`<ow-widget id="${extId}" title="${title}"><p>${title}</p></ow-widget>`)
+    })
+
+    await withClient((c) =>
+      Effect.gen(function*() {
+        writeFileSync(extPath, JSON.stringify(makeStored("External v1")))
+        const listed1 = textOf(yield* c.callTool({ name: "list_widgets", arguments: {} }))
+        expect(listed1).toContain(extId)
+        expect(listed1).toContain("External v1")
+
+        const got1 = decodeResult((yield* c.callTool({ name: "get_widget", arguments: { id: extId } })).structuredContent)
+        expect(got1.title).toBe("External v1")
+
+        writeFileSync(extPath, JSON.stringify(makeStored("External v2 updated")))
+        const listed2 = textOf(yield* c.callTool({ name: "list_widgets", arguments: {} }))
+        expect(listed2).toContain("External v2 updated")
+
+        const got2 = decodeResult((yield* c.callTool({ name: "get_widget", arguments: { id: extId } })).structuredContent)
+        expect(got2.title).toBe("External v2 updated")
+
+        rmSync(extPath)
+        const listed3 = textOf(yield* c.callTool({ name: "list_widgets", arguments: {} }))
+        expect(listed3).not.toContain(extId)
+
+        const got3 = yield* c.callTool({ name: "get_widget", arguments: { id: extId } })
+        expect(got3.isError).toBe(true)
       })
     )
   })

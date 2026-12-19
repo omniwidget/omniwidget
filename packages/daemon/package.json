@@ -1,9 +1,19 @@
 {
   "name": "@omniwidget/daemon",
+  "version": "0.1.0",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/agustif/omniwidget.git"
+  },
   "private": true,
   "type": "module",
-  "exports": { ".": "./src/index.ts" },
-  "bin": { "widgetd": "./src/main.ts" },
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "bin": {
+    "widgetd": "./src/main.ts"
+  },
   "dependencies": {
     "@effect/platform-bun": "4.2.1",
     "@modelcontextprotocol/client": "^2.5.0",

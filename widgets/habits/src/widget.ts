@@ -102,7 +102,14 @@ export const load = Effect.fnUntraced(function*(settings: Settings) {
   return summarize(file, localDay(now, timeZone), path)
 }, (effect, settings) =>
   effect.pipe(
-    Effect.mapError((cause) => new Adapters.AdapterError({ adapter: "habits", message: `Could not read habits from ${settings.file}`, cause }))
+    Effect.mapError((cause) => {
+      const isNotFound = (cause as { readonly _tag?: string; readonly reason?: { readonly _tag?: string } })._tag === "PlatformError" &&
+        ((cause as { readonly reason?: { readonly _tag?: string } }).reason?._tag === "NotFound" || String(cause).includes("ENOENT"))
+      const message = isNotFound
+        ? `Create ${settings.file} (e.g. {"habits":[{"name":"Read","done":["2026-12-19"]}]})`
+        : `Could not read habits from ${settings.file}`
+      return new Adapters.AdapterError({ adapter: "habits", message, cause })
+    })
   ))
 
 // ── views ──────────────────────────────────────────────────────────────────

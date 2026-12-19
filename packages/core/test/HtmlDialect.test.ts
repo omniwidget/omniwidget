@@ -64,3 +64,31 @@ test("<ow-widget relevance> is a fraction, clamped; absent or not a number leave
   expect(Schema.decodeUnknownSync(Widget)(JSON.parse(JSON.stringify(Schema.encodeSync(Widget)(w)))).relevance).toBe(0.4)
   expect(() => Schema.decodeUnknownSync(Widget)({ id: "w", title: "", size: "small", relevance: 2, root: { _tag: "Text", text: "x" } })).toThrow()
 })
+
+test("URL scheme validation drops unsafe schemes from OpenUrl and Image", () => {
+  const bad = [
+    "javascript:alert(1)",
+    "vbscript:msgbox(1)",
+    "data:text/html,<script>alert(1)</script>",
+    "file:///etc/passwd",
+    "blob:https://example.com/1",
+    "//evil.com/x",
+    "https://exa\u0000mple.com"
+  ]
+  for (const url of bad) {
+    const w = parse(`<ow-widget><a href="${url}">go</a><button data-href="${url}">btn</button><img src="${url}" alt="pic" /></ow-widget>`)
+    expect(w.root._tag).toBe("Stack")
+    const children = w.root._tag === "Stack" ? w.root.children : []
+    expect(children).toEqual([])
+  }
+
+  const good = parse(
+    `<ow-widget><a href="https://example.com/docs">Docs</a><button data-href="mailto:hi@example.com">Mail</button><img src="http://example.com/a.png" alt="a" /></ow-widget>`
+  )
+  const children = good.root._tag === "Stack" ? good.root.children : []
+  expect(children).toEqual([
+    { _tag: "Button", label: "Docs", action: { _tag: "OpenUrl", url: "https://example.com/docs" } },
+    { _tag: "Button", label: "Mail", action: { _tag: "OpenUrl", url: "mailto:hi@example.com" } },
+    { _tag: "Image", src: "http://example.com/a.png", alt: "a" }
+  ])
+})
