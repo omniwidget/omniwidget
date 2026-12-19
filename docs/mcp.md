@@ -331,10 +331,6 @@ Not done (spec `2026-01-26` unless noted):
   shipping MCP Apps host (Claude, ChatGPT, VS Code).
   Hosts differ in whether they stream `tool-input-partial` at all; without
   it the preview appears when the call completes.
-- The preview page still parses streaming HTML with `HtmlDialect.parse`, so
-  while a template streams it shows empty values (and `<ow-data>` is
-  skipped); the samples appear with the tool result. Switching the page to
-  `Declarative.preview(html)` renders samples while streaming.
 - Live data refreshes on the desktop (widgetd), not in the chat preview: the
   preview shows the first load.
 - `instances.json` is written by the MCP server, widgetd (when it creates the

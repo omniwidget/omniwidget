@@ -3,9 +3,10 @@
 **Write a widget once. Show it natively everywhere.**
 
 omniwidget turns one widget source — a little semantic HTML plus a data loader —
-into real native widgets on every surface: SwiftUI (macOS desktop widgets and a
-companion app), Raycast widgets, Adaptive Cards (Windows, Teams), and live,
-streaming previews inside agent chats over MCP Apps.
+into real native widgets on every surface: SwiftUI (macOS desktop widgets, iOS
+Home & Lock Screen widgets, and a companion app), Raycast widgets, Adaptive
+Cards (Windows, Teams), and live, streaming previews inside agent chats over
+MCP Apps.
 
 It is built for agents. Language models are fluent in HTML and it streams well,
 so agents author widgets as ordinary semantic HTML. omniwidget reads the
@@ -17,7 +18,7 @@ a snapshot image instead. Nothing is lost; it only degrades.
 
 ```
 widget source ──► HTML dialect ──► IR ──► web (HTML/CSS)      chat previews, docs
- (HTML + <ow-data>,  (semantic       │  ├► SwiftUI            companion app, macOS widgets
+ (HTML + <ow-data>,  (semantic       │  ├► SwiftUI            companion app, macOS & iOS WidgetKit
   or TypeScript)      HTML)          │  ├► Raycast            launcher widgets
                                      │  └► Adaptive Cards     Windows, Teams, PWAs
                                      └── Fidelity.lower: what a surface can't draw degrades
@@ -40,6 +41,10 @@ Requirements: [Bun](https://bun.sh) 1.4+; for native rendering, macOS 14+ with
 Xcode or Swift 6.
 
 ```sh
+npx omniwidget mcp               # or bunx omniwidget mcp (standalone npm CLI)
+bun scripts/register-claude.ts --apply   # register MCP server with Claude Desktop / Claude Code
+./scripts/install.sh             # build and install macOS app, widgets, and background agent
+
 bun install
 bun test && bun run typecheck
 
@@ -49,6 +54,7 @@ bun run mcp                      # MCP server for Claude (see docs/mcp.md to reg
 
 (cd apps/companion && swift build -c release) && apps/companion/.build/release/omniwidget-companion
 (cd apps/macos && ./build.sh install)          # Omniwidget.app + macOS widgets, with widgetd and a background agent inside (docs/macos-widgets.md)
+(cd apps/ios && ./build.sh run)                # iPhone app + Home/Lock Screen widgets in iOS Simulator (docs/ios.md)
 bun packages/raycast/src/generate.ts ~/omniwidget-raycast   # Raycast extension (docs/raycast.md)
 ```
 
@@ -98,7 +104,9 @@ output adapter.
 | [A2UI](docs/a2ui.md) | Google's agent-to-UI format as input |
 | [Adapters & protocols](docs/adapters.md) | Every format and surface, supported or planned |
 | [Dogfood log](docs/dogfood-sunrise-sunset.md) | Building the first widget: what broke, what we added |
+| [Releasing](docs/releasing.md) | Going public, npm publishing, Apple signing/notarization/TestFlight |
 | [Roadmap](docs/roadmap.md) | What works, what's unverified, what's next |
+| [Changelog](CHANGELOG.md) | Release history |
 
 ## Repository layout
 
@@ -106,6 +114,7 @@ output adapter.
 packages/core            IR, HTML dialect, templates and data sources, platform, widget sources
 packages/web             web output adapter
 packages/mcp             MCP server + MCP Apps live preview
+packages/cli             unified CLI bundle (`omniwidget`)
 packages/daemon          widgetd: builds instances, runs data sources, approvals
 packages/raycast         Raycast mapping + extension generator
 packages/adaptive-cards  Adaptive Cards in and out
@@ -116,7 +125,7 @@ apps/swift-render        SwiftUI renderer (OmniWidgetUI) + owrender CLI
 apps/companion           floating-panel companion app
 apps/macos               Omniwidget.app + WidgetKit extension + background agent + embedded widgetd (XcodeGen)
 apps/ios                 iPhone app + Home/Lock Screen widgets (XcodeGen)
-scripts/                 render.ts (gallery), site.ts (this documentation site)
+scripts/                 render.ts (gallery), site.ts (docs site), register-claude.ts, install.sh, package-macos.sh, pack-npm.ts
 docs/                    the documentation (the site is generated from it)
 ```
 
@@ -128,4 +137,4 @@ for streaming-tolerant HTML parsing, SwiftUI for native rendering, and Bun.
 
 ## License
 
-MIT
+[MIT](LICENSE)

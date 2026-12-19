@@ -1,0 +1,38 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Typecheck
+        run: bun run typecheck
+
+      - name: Run tests
+        run: bun test
+
+      - name: Build and test swift-render
+        run: (cd apps/swift-render && swift test && swift build -c release)
+
+      - name: Build companion app
+        run: (cd apps/companion && swift build -c release)
+
+      - name: iOS JSC engine smoke check
+        run: ./apps/ios/engine/check.sh
+
+      - name: Check npm package
+        run: bun scripts/pack-npm.ts --check
+
+      - name: Build documentation site
+        run: bun run site

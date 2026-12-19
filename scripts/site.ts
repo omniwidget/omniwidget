@@ -5,7 +5,7 @@
  *  - SwiftUI renders come from scripts/render.ts + owrender
  *   bun scripts/site.ts
  */
-import { marked } from "marked"
+import { Marked, Renderer } from "marked"
 
 const root = `${import.meta.dir}/..`
 const dist = `${root}/site/dist`
@@ -27,6 +27,7 @@ const docs = [
   { id: "a2ui", label: "A2UI" },
   { id: "adapters", label: "Adapters & protocols" },
   { id: "dogfood-sunrise-sunset", label: "Dogfood log" },
+  { id: "releasing", label: "Releasing" },
   { id: "roadmap", label: "Roadmap" }
 ]
 
@@ -40,17 +41,67 @@ const built = await Bun.build({ entrypoints: [`${root}/site/app.ts`], target: "b
 if (!built.success) throw new AggregateError(built.logs, "bundle failed")
 const js = (await built.outputs[0]!.text()).replace(/<\/script/gi, "<\\/script")
 
-// 3. docs
+// 3. docs (pass 1: parse & collect heading slugs; pass 2: rewrite internal/cross-doc links)
 const ids = new Set(docs.map((d) => d.id))
-const section = async (d: { id: string; label: string }) => {
-  const md = await Bun.file(`${root}/docs/${d.id}.md`).text()
-  const html = (await marked.parse(md))
-    .replace(/href="(?:docs\/)?([a-z-]+)\.md"/g, (m, id: string) => (ids.has(id) ? `href="#${id}"` : m))
-    .replace(/<table>/g, '<div class="scroll"><table>').replace(/<\/table>/g, "</table></div>")
-  return `<section class="doc" id="${d.id}">${html}</section>`
-}
-const sections = (await Promise.all(docs.map(section))).join("\n")
-const built_at = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short", timeZone: "America/Toronto" }).format(Date.now())
+const docSlugs = new Map<string, Set<string>>()
+
+const slugify = (raw: string): string =>
+  raw
+    .replace(/<[^>]*>/g, "")
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&nbsp;/g, " ")
+    .toLowerCase()
+    .replace(/[^\w\s-]/g, "")
+    .replace(/ /g, "-")
+    .replace(/^-+|-+$/g, "")
+
+const parsedDocs = await Promise.all(
+  docs.map(async (d) => {
+    const md = await Bun.file(`${root}/docs/${d.id}.md`).text()
+    const counts = new Map<string, number>()
+    const slugs = new Set<string>()
+    docSlugs.set(d.id, slugs)
+    const renderer = new Renderer()
+    renderer.heading = function ({ tokens, depth }) {
+      const inner = this.parser.parseInline(tokens)
+      const base = slugify(inner) || "section"
+      const n = counts.get(base) ?? 0
+      counts.set(base, n + 1)
+      const slug = n === 0 ? base : `${base}-${n}`
+      slugs.add(slug)
+      return `<h${depth} id="${d.id}--${slug}">${inner}</h${depth}>\n`
+    }
+    const html = await new Marked({ renderer }).parse(md)
+    return { id: d.id, html }
+  })
+)
+
+const sections = parsedDocs
+  .map(({ id, html }) => {
+    const slugs = docSlugs.get(id)
+    const rewritten = html
+      .replace(/href="#([a-z0-9-]+)"/g, (m, anchor: string) =>
+        slugs?.has(anchor) ? `href="#${id}--${anchor}"` : m
+      )
+      .replace(/href="(?:docs\/)?([a-z0-9-]+)\.md(?:#([a-z0-9-]+))?"/g, (m, docId: string, anchor?: string) => {
+        if (!ids.has(docId)) return m
+        if (anchor && docSlugs.get(docId)?.has(anchor)) return `href="#${docId}--${anchor}"`
+        return `href="#${docId}"`
+      })
+      .replace(/href="(?:\.\.\/)?(CHANGELOG\.md|LICENSE)"/g, (_, file: string) =>
+        `href="https://github.com/agustif/omniwidget/blob/main/${file}"`
+      )
+      .replace(/<table>/g, '<div class="scroll"><table>')
+      .replace(/<\/table>/g, "</table></div>")
+    return `<section class="doc" id="${id}">${rewritten}</section>`
+  })
+  .join("\n")
+
+const built_at = `${new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" }).format(Date.now())} UTC`
 
 const page = `<!DOCTYPE html>
 <html lang="en">
@@ -58,7 +109,7 @@ const page = `<!DOCTYPE html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>omniwidget</title>
-<meta name="claude:search" content="Documentation site for omniwidget, an open toolkit that turns one widget written as semantic HTML into native widgets for SwiftUI, Raycast, Windows and agent chats. A dusk-sky header shows a live Sunrise and Sunset widget in three sizes that rebuilds for the city you pick, with its HTML source and typed IR beside it, followed by the full guides and reference.">
+<meta name="description" content="Write a widget once as semantic HTML. Render it natively across macOS and iOS WidgetKit, Raycast, Windows Adaptive Cards, and MCP Apps.">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;800&display=swap" rel="stylesheet">
 <style>
@@ -133,7 +184,7 @@ footer p{margin:0 0 6px;max-width:70ch}
   <div class="stars"></div>
   <div class="wrap">
     <h1>omniwidget</h1>
-    <p class="lead">Write a widget once as semantic HTML, or ask Claude for one. It renders live in chat, then lands on your desktop as a native widget: macOS widgets, Raycast, Windows. This one is running live in your browser: pick a city.</p>
+    <p class="lead">Write a widget once as semantic HTML, or ask Claude for one. It renders live in chat, then lands on your desktop as a native widget: macOS &amp; iOS widgets, Raycast, Windows. This one is running live in your browser: pick a city.</p>
     <div class="chips" id="places" role="group" aria-label="City"></div>
     <div class="stage">
       <div class="slot" id="w-large"></div>
@@ -163,7 +214,7 @@ footer p{margin:0 0 6px;max-width:70ch}
     <li><b>Widget source</b><span>settings, a loader, a view per size</span></li>
     <li><b>HTML dialect</b><span>&lt;meter&gt; is a gauge, &lt;dl&gt; is stats</span></li>
     <li><b>IR</b><span>typed nodes, validated by Effect Schema</span></li>
-    <li><b>Renderers</b><span>web, SwiftUI; Raycast and WidgetKit next</span></li>
+    <li><b>Renderers</b><span>web, SwiftUI, WidgetKit, Raycast, Adaptive Cards</span></li>
   </ol>
 </div></section>
 
@@ -195,12 +246,27 @@ footer p{margin:0 0 6px;max-width:70ch}
 </main>
 
 <footer class="band"><div class="wrap">
-  <p>omniwidget is an independent, MIT-licensed project. It is not affiliated with or endorsed by Anthropic, Raycast, Apple, Microsoft or Google.</p>
+  <p>omniwidget is an independent, <a href="https://github.com/agustif/omniwidget/blob/main/LICENSE">MIT-licensed</a> project (<a href="https://github.com/agustif/omniwidget">GitHub</a>). It is not affiliated with or endorsed by Anthropic, Raycast, Apple, Microsoft or Google.</p>
   <p>This page is built from the project's own docs and runs the project's own code.</p>
 </div></footer>
 <script type="module">${js}</script>
 </body>
 </html>`
 
+const leftoverMd = [...sections.matchAll(/href="([^"]*\.md(?:#[^"]*)?)"/g)]
+  .map((m) => m[1])
+  .filter((h) => !/^https?:\/\//.test(h))
+if (leftoverMd.length > 0) {
+  throw new Error(`Broken .md links in docs: ${[...new Set(leftoverMd)].join(", ")}`)
+}
+const pageIds = new Set([...page.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]))
+const brokenAnchors = [...page.matchAll(/href="#([^"]+)"/g)]
+  .map((m) => m[1])
+  .filter((anchor) => !pageIds.has(anchor))
+if (brokenAnchors.length > 0) {
+  throw new Error(`Broken #anchor links in site: ${[...new Set(brokenAnchors)].join(", ")}`)
+}
+
 await Bun.write(`${dist}/index.html`, page)
+await Bun.write(`${dist}/.nojekyll`, "")
 console.log(`site → ${dist}/index.html (${(page.length / 1024).toFixed(0)} KB)`)
